@@ -180,6 +180,18 @@ void draw_plain_complication(GContext* ctx, GRect box_rect, ComplicationDataSour
   draw_run(ctx, vga16_value_rect(box_rect, buf), 0, buf, strlen(buf), get_source_color(source));
 }
 
+void fit_to_cells(char* text, int cells) {
+  int count = 0;
+  int i = 0;
+  for (; text[i]; i++) {
+    if ((text[i] & 0xC0) == 0x80) continue;
+    if (count == cells) break;
+    count++;
+  }
+  while (i > 0 && text[i - 1] == ' ') i--;
+  text[i] = '\0';
+}
+
 void draw_weather_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source) {
   (void)source;  // bound to one source; see the registry row
   // The condition word leads, the temperature's unit trails — both wear the
@@ -333,6 +345,16 @@ void draw_battery_bar_complication(GContext* ctx, GRect box_rect, ComplicationDa
   int percent = 0;
   get_source_data(DATA_SOURCE_BATTERY, buf, sizeof(buf), &percent);
   draw_progress_bar(ctx, box_rect, percent, true, get_source_color(DATA_SOURCE_BATTERY_BAR));
+}
+
+// Text from a plugin, fitted to this window's width and centred by glyph
+// cells (a degree sign is two bytes but one cell).
+void draw_plugin_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source) {
+  char buf[PLUGIN_TEXT_LEN];
+  get_source_data(source, buf, sizeof(buf), NULL);
+  fit_to_cells(buf, (box_rect.size.w - 2 * WINDOW_BORDER_PX) / VGA16_CHAR_W);
+  GRect row = value_row_rect(box_rect, box_rect.origin.x, box_rect.size.w, utf8_cells(buf));
+  draw_run(ctx, row, 0, buf, strlen(buf), get_source_color(source));
 }
 
 void draw_short_date_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source) {
@@ -931,8 +953,8 @@ void canvas_update_proc(Layer* layer, GContext* ctx) {
       if (frame) {
         frame(ctx, slot->box_rect, slot->source);
       } else {
-        // FRAME_PLAIN: a solid frame titled by the spec label.
-        draw_ascii_window(ctx, slot->box_rect, get_source_label(slot->source));
+        // FRAME_PLAIN: a solid frame titled by get_slot_label.
+        draw_ascii_window(ctx, slot->box_rect, get_slot_label(i));
       }
       if (spec && spec->draw) spec->draw(ctx, slot->box_rect, slot->source);
     }
@@ -953,6 +975,8 @@ void canvas_update_proc(Layer* layer, GContext* ctx) {
 typedef struct {
   const WatchTheme* theme;
   ComplicationDataSource source[NUM_SLOTS];
+  // A Pebble complication's title changes with its entry.
+  char label[NUM_SLOTS][PLUGIN_LABEL_LEN];
   char text[NUM_SLOTS][40];
   int percent[NUM_SLOTS];
   // Charging flips the battery band without touching its text or fill ratio;
@@ -990,6 +1014,7 @@ static void build_snapshot(UiSnapshot* s) {
     // whatever the drawer actually reads (for the bars, through the
     // registry's .backs chain to the plain counterpart).
     s->source[i] = slot->source;
+    strncpy(s->label[i], get_slot_label(i), sizeof(s->label[i]) - 1);
     get_source_data(slot->source, s->text[i], sizeof(s->text[i]), &s->percent[i]);
     const ComplicationSpec* spec = complication_spec(slot->source);
     s->battery_charging[i] = spec && spec->backs == DATA_SOURCE_BATTERY && s_battery_charging;

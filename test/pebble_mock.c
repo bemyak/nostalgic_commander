@@ -48,6 +48,13 @@ uint32_t MESSAGE_KEY_LONGITUDE = 141;
 uint32_t MESSAGE_KEY_LATITUDE = 142;
 uint32_t MESSAGE_KEY_SETTINGS_DEGAUSS_VOLUME = 143;
 uint32_t MESSAGE_KEY_WEATHER_WANT_AQI = 145;
+uint32_t MESSAGE_KEY_PLUGIN_INDEX = 146;
+uint32_t MESSAGE_KEY_PLUGIN_PROPERTY = 147;
+uint32_t MESSAGE_KEY_PLUGIN_TEXT = 148;
+uint32_t MESSAGE_KEY_PLUGIN_STATE = 149;
+uint32_t MESSAGE_KEY_PLUGIN_VALUE = 150;
+uint32_t MESSAGE_KEY_PLUGIN_UNIT = 153;
+uint32_t MESSAGE_KEY_PLUGIN_TIME = 154;
 
 // Implementations
 void app_event_loop(void) {}
@@ -561,6 +568,8 @@ void layer_set_update_proc(Layer* layer, LayerUpdateProc update_proc) {
 static struct {
   uint32_t key;
   int32_t value;
+  uint8_t data[128];
+  int size;
 } s_mock_persist[MOCK_PERSIST_MAX_KEYS];
 static int s_mock_persist_count = 0;
 
@@ -580,7 +589,7 @@ int32_t persist_read_int(const uint32_t key) {
   int slot = mock_persist_slot(key);
   return slot >= 0 ? s_mock_persist[slot].value : 0;  // a missing key reads 0
 }
-status_t persist_write_int(const uint32_t key, const int32_t value) {
+static int mock_persist_slot_for_write(uint32_t key) {
   mock_persist_write_count++;
   int slot = mock_persist_slot(key);
   if (slot < 0) {
@@ -590,8 +599,32 @@ status_t persist_write_int(const uint32_t key, const int32_t value) {
     slot = s_mock_persist_count++;
     s_mock_persist[slot].key = key;
   }
-  s_mock_persist[slot].value = value;
+  return slot;
+}
+status_t persist_write_int(const uint32_t key, const int32_t value) {
+  s_mock_persist[mock_persist_slot_for_write(key)].value = value;
   return S_SUCCESS;
+}
+int persist_write_data(const uint32_t key, const void* data, const size_t size) {
+  if (size > sizeof(s_mock_persist[0].data)) {
+    TEST_FAIL_MESSAGE("mock persist record too long; raise its data size");
+  }
+  int slot = mock_persist_slot_for_write(key);
+  memcpy(s_mock_persist[slot].data, data, size);
+  s_mock_persist[slot].size = (int)size;
+  return (int)size;
+}
+int persist_read_data(const uint32_t key, void* buffer, const size_t buffer_size) {
+  int slot = mock_persist_slot(key);
+  if (slot < 0) return E_DOES_NOT_EXIST;
+  int size =
+      s_mock_persist[slot].size < (int)buffer_size ? s_mock_persist[slot].size : (int)buffer_size;
+  memcpy(buffer, s_mock_persist[slot].data, size);
+  return size;
+}
+int persist_get_size(const uint32_t key) {
+  int slot = mock_persist_slot(key);
+  return slot < 0 ? E_DOES_NOT_EXIST : s_mock_persist[slot].size;
 }
 status_t persist_delete(const uint32_t key) {
   int slot = mock_persist_slot(key);

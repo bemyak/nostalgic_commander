@@ -207,6 +207,11 @@ const EXPECTED_SOURCE_LABELS = [
   ['DATA_SOURCE_SOLAR_HOUR_ANGLE', 'Solar hour angle'],
   ['DATA_SOURCE_SOLAR_ELEVATION', 'Solar elevation'],
   ['DATA_SOURCE_SOLAR_POSITION', 'Solar hour angle & elevation'],
+  ['DATA_SOURCE_PLUGIN_1', 'Pebble complication 1'],
+  ['DATA_SOURCE_PLUGIN_2', 'Pebble complication 2'],
+  ['DATA_SOURCE_PLUGIN_3', 'Pebble complication 3'],
+  ['DATA_SOURCE_PLUGIN_4', 'Pebble complication 4'],
+  ['DATA_SOURCE_PLUGIN_5', 'Pebble complication 5'],
 ];
 
 test('every slot option id Clay offers exists in ComplicationDataSource', () => {

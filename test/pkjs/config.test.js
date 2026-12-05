@@ -62,14 +62,17 @@ test('shipped defaults match the C-side boots', () => {
 
 test('the slot curation sets are exactly the pinned ones', () => {
   const values = key => findItem(key).options.map(o => o.value);
-  const top = ['20', '0', '32', '22', '21', '1', '2', '6', '10', '5', '30', '34', '35', '18', '38'];
+  const plugins = ['39', '40', '41', '42', '43'];
+  const top = [
+    '20', '0', '32', '22', '21', '1', '2', '6', '10', '5', '30', '34', '35', '18', '38', ...plugins
+  ];
   const bottom = [
-    '20', '0', '9', '31', '22', '21', '1', '2', '6', '10', '3', '28', '34', '26', '16', '17', '33',
-    '36', '37'
+    '20', '0',  '9',  '31', '22', '21', '1',  '2',  '6',  '10',
+    '3',  '28', '34', '26', '16', '17', '33', '36', '37', ...plugins
   ];
   assert.deepEqual(values('SLOT_1'), top);
   assert.deepEqual(values('SLOT_2'), top);
-  assert.deepEqual(values('SLOT_6'), ['23', '27', '24', '25']);
+  assert.deepEqual(values('SLOT_6'), ['23', '27', '24', '25', ...plugins]);
   for (const bottomKey of ['SLOT_3', 'SLOT_4', 'SLOT_5']) {
     assert.deepEqual(values(bottomKey), bottom);
   }
@@ -161,5 +164,5 @@ test('every label in the master map is offered somewhere', () => {
   for (const key of ['SLOT_1', 'SLOT_2', 'SLOT_3', 'SLOT_4', 'SLOT_5', 'SLOT_6']) {
     for (const o of findItem(key).options) offered.add(o.value);
   }
-  assert.equal(offered.size, 29);
+  assert.equal(offered.size, 34);
 });

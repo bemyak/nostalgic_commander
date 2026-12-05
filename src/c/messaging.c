@@ -264,6 +264,42 @@ void weather_discard(void) {
   persist_write_int(PERSIST_KEY_WEATHER_TIMESTAMP, 0);
 }
 
+void plugin_label_from(const char* property, char* label, size_t len) {
+  size_t i = 0;
+  for (; property[i] && property[i] != '_' && i < PLUGIN_LABEL_CELLS && i + 1 < len; i++) {
+    char c = property[i];
+    label[i] = c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c;
+  }
+  label[i] = '\0';
+}
+
+static void copy_cstring(Tuple* tuple, char* buf, size_t len) {
+  buf[0] = '\0';
+  if (tuple && tuple->type == TUPLE_CSTRING) snprintf(buf, len, "%s", tuple->value->cstring);
+}
+
+// A message holds the whole reading: a shape it leaves out is one the plugin
+// doesn't have.
+static void plugin_take(DictionaryIterator* iterator, PluginReading* reading) {
+  memset(reading, 0, sizeof(*reading));
+  reading->state = PLUGIN_STATE_NONE;
+  copy_cstring(dict_find(iterator, MESSAGE_KEY_PLUGIN_TEXT), reading->text, PLUGIN_TEXT_LEN);
+  copy_cstring(dict_find(iterator, MESSAGE_KEY_PLUGIN_UNIT), reading->unit, PLUGIN_UNIT_LEN);
+  char property[PLUGIN_LABEL_LEN];
+  copy_cstring(dict_find(iterator, MESSAGE_KEY_PLUGIN_PROPERTY), property, sizeof(property));
+  plugin_label_from(property, reading->label, PLUGIN_LABEL_LEN);
+
+  Tuple* state = dict_find(iterator, MESSAGE_KEY_PLUGIN_STATE);
+  if (state) reading->state = tuple_get_int(state) ? 1 : 0;
+  Tuple* value = dict_find(iterator, MESSAGE_KEY_PLUGIN_VALUE);
+  if (value) {
+    reading->has_value = true;
+    reading->value = tuple_get_int(value);
+  }
+  Tuple* at = dict_find(iterator, MESSAGE_KEY_PLUGIN_TIME);
+  if (at && tuple_get_int(at) > 0) reading->time = tuple_get_int(at);
+}
+
 bool load_weather_cache(void) {
   if (!persist_exists(PERSIST_KEY_WEATHER_TIMESTAMP)) return false;
 
@@ -334,6 +370,16 @@ void load_settings(void) {
   for (unsigned i = 0; i < sizeof(s_slot_keys) / sizeof(s_slot_keys[0]); i++) {
     if (persist_exists(s_slot_keys[i].persist_key)) {
       s_complication_slots[i].source = known_source(persist_read_int(s_slot_keys[i].persist_key));
+    }
+  }
+  // A record of another size is from another layout: no reading.
+  for (int n = 0; n < PLUGIN_COUNT; n++) {
+    PluginReading* reading = &s_plugin[n];
+    if (persist_get_size(PERSIST_KEY_PLUGIN_1 + n) == (int)sizeof(*reading)) {
+      persist_read_data(PERSIST_KEY_PLUGIN_1 + n, reading, sizeof(*reading));
+      reading->text[PLUGIN_TEXT_LEN - 1] = '\0';
+      reading->unit[PLUGIN_UNIT_LEN - 1] = '\0';
+      reading->label[PLUGIN_LABEL_LEN - 1] = '\0';
     }
   }
 }
@@ -438,6 +484,13 @@ void inbox_received_callback(DictionaryIterator* iterator, void* context) {
       crt_apply_setting_change();
     }
     persist_write_int_if_changed(s_settings_fields[i].persist_key, *s_settings_fields[i].target);
+  }
+
+  Tuple* plugin_tuple = dict_find(iterator, MESSAGE_KEY_PLUGIN_INDEX);
+  int n = plugin_tuple ? tuple_get_int(plugin_tuple) : -1;
+  if (n >= 0 && n < PLUGIN_COUNT) {
+    plugin_take(iterator, &s_plugin[n]);
+    persist_write_data(PERSIST_KEY_PLUGIN_1 + n, &s_plugin[n], sizeof(s_plugin[n]));
   }
 
   // Action key: the settings page's test button. An action, not a setting —

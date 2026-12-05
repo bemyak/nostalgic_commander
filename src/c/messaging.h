@@ -59,6 +59,12 @@
 #define PERSIST_KEY_SETTINGS_CRT_DEGAUSS 1042
 #define PERSIST_KEY_SETTINGS_DEGAUSS_VOLUME 1043
 #define PERSIST_KEY_SETTINGS_NIGHT_THEME 1044
+// Pebble complications: each list entry's last reading (a PluginReading).
+#define PERSIST_KEY_PLUGIN_1 1045
+#define PERSIST_KEY_PLUGIN_2 1046
+#define PERSIST_KEY_PLUGIN_3 1047
+#define PERSIST_KEY_PLUGIN_4 1048
+#define PERSIST_KEY_PLUGIN_5 1049
 
 // A reading older than this is refetched; it still shows until
 // WEATHER_STALE_AGE_S.
@@ -111,6 +117,10 @@ bool weather_fetch_on_reconnect(bool needs_weather, time_t stamp, time_t now, ti
 void weather_expire(time_t now);
 // Every weather reading back to its sentinel, and the cache marked unusable.
 void weather_discard(void);
+// An entry's default title: its property's first word, PLUGIN_LABEL_CELLS
+// letters, in capitals ("battery_level" gives BATT).
+#define PLUGIN_LABEL_CELLS 4
+void plugin_label_from(const char* property, char* label, size_t len);
 
 // A fresh request; the retry budget starts over.
 void request_weather(void);

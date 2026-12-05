@@ -36,15 +36,23 @@ var OPTION_LABELS = {
   36: 'Solar hour angle',
   37: 'Solar elevation',
   38: 'Solar hour angle & elevation',
+  39: 'Pebble complication 1',
+  40: 'Pebble complication 2',
+  41: 'Pebble complication 3',
+  42: 'Pebble complication 4',
+  43: 'Pebble complication 5',
 };
 
-var TOP_VALUES =
-    ['20', '0', '32', '22', '21', '1', '2', '6', '10', '5', '30', '34', '35', '18', '38'];
-var CENTER_VALUES = ['23', '27', '24', '25'];
+var PLUGIN_VALUES = ['39', '40', '41', '42', '43'];
+
+var TOP_VALUES = [
+  '20', '0', '32', '22', '21', '1', '2', '6', '10', '5', '30', '34', '35', '18', '38'
+].concat(PLUGIN_VALUES);
+var CENTER_VALUES = ['23', '27', '24', '25'].concat(PLUGIN_VALUES);
 var BOTTOM_VALUES = [
   '20', '0', '9', '31', '22', '21', '1', '2', '6', '10', '3', '28', '34', '26', '16', '17', '33',
   '36', '37'
-];
+].concat(PLUGIN_VALUES);
 // The narrow bottom slots have no unit-bearing caption stub; wind's units ride
 // its label there.
 var BOTTOM_LABEL_OVERRIDES = {34: 'Wind (m/s or mph)'};
