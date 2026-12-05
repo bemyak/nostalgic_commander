@@ -48,6 +48,8 @@ test('a reading travels as every shape the face can show, in hundredths', () => 
         PLUGIN_TEXT: '87%',
         PLUGIN_VALUE: 8700,
         PLUGIN_UNIT: '%',
+        PLUGIN_MIN: 0,
+        PLUGIN_MAX: 10000,
       });
   assert.deepEqual(
       plugins.entryMessage(0, 'uv_index', {numericValue: {value: 5.25}}),

@@ -208,10 +208,13 @@ typedef struct {
   char unit[PLUGIN_UNIT_LEN];
   char label[PLUGIN_LABEL_LEN];  // from the property's name
   int32_t value;                 // hundredths, valid with has_value
-  int32_t time;                  // epoch seconds, 0 for none
-  int32_t stamp;                 // when the watch last heard it, 0 for never
-  int8_t state;                  // PLUGIN_STATE_NONE, 0 or 1
+  int32_t min;                   // hundredths, valid with has_range
+  int32_t max;
+  int32_t time;   // epoch seconds, 0 for none
+  int32_t stamp;  // when the watch last heard it, 0 for never
+  int8_t state;   // PLUGIN_STATE_NONE, 0 or 1
   bool has_value;
+  bool has_range;
 } PluginReading;
 extern PluginReading s_plugin[PLUGIN_COUNT];
 

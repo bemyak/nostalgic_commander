@@ -352,13 +352,24 @@ void draw_battery_bar_complication(GContext* ctx, GRect box_rect, ComplicationDa
   draw_progress_bar(ctx, box_rect, percent, true, get_source_color(DATA_SOURCE_BATTERY_BAR));
 }
 
+#define PLUGIN_BAR_MIN_CELLS 8
+
 // Text from a plugin, fitted to this window's width and centred by glyph
-// cells (a degree sign is two bytes but one cell).
+// cells (a degree sign is two bytes but one cell). A reading with a range
+// draws as a bar where there is room for one beside the text.
 void draw_plugin_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source) {
   char buf[PLUGIN_TEXT_LEN];
-  get_source_data(source, buf, sizeof(buf), NULL);
+  int fill = -1;
+  get_source_data(source, buf, sizeof(buf), &fill);
   fit_to_cells(buf, (box_rect.size.w - 2 * WINDOW_BORDER_PX) / VGA16_CHAR_W);
-  GRect row = value_row_rect(box_rect, box_rect.origin.x, box_rect.size.w, utf8_cells(buf));
+  int text_cells = utf8_cells(buf);
+  int value_cells = text_cells > BAR_VALUE_CELLS ? text_cells : BAR_VALUE_CELLS;
+  int bar_cells = status_band_rect(box_rect).size.w / VGA16_CHAR_W - value_cells - 1;
+  if (fill >= 0 && bar_cells >= PLUGIN_BAR_MIN_CELLS) {
+    draw_bar(ctx, box_rect, fill, buf, value_cells, s_active_theme->text_primary);
+    return;
+  }
+  GRect row = value_row_rect(box_rect, box_rect.origin.x, box_rect.size.w, text_cells);
   draw_run(ctx, row, 0, buf, strlen(buf), get_source_color(source));
 }
 

@@ -266,8 +266,16 @@ static void fmt_week_number(char* buf, int len, int* percent) {
   snprintf(buf, len, "W%02d", s_week_number);
 }
 
-static void fmt_plugin(int n, char* buf, int len) {
+// Where the number sits in its range, 0-100, or -1 without one.
+static int plugin_fill(const PluginReading* reading) {
+  if (reading->state != PLUGIN_STATE_NONE || !reading->has_range) return -1;
+  int64_t fill = ((int64_t)reading->value - reading->min) * 100 / (reading->max - reading->min);
+  return fill < 0 ? 0 : fill > 100 ? 100 : (int)fill;
+}
+
+static void fmt_plugin(int n, char* buf, int len, int* percent) {
   const PluginReading* reading = &s_plugin[n];
+  if (percent) *percent = plugin_fill(reading);
   if (reading->state != PLUGIN_STATE_NONE) {
     snprintf(buf, len, "%s", reading->state ? "[x]" : "[ ]");
   } else if (reading->text[0]) {
@@ -286,8 +294,7 @@ static void fmt_plugin(int n, char* buf, int len) {
 
 #define FMT_PLUGIN(n)                                            \
   static void fmt_plugin_##n(char* buf, int len, int* percent) { \
-    (void)percent;                                               \
-    fmt_plugin(n - 1, buf, len);                                 \
+    fmt_plugin(n - 1, buf, len, percent);                        \
   }
 FMT_PLUGIN(1)
 FMT_PLUGIN(2)

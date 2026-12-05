@@ -315,6 +315,13 @@ static void plugin_take(DictionaryIterator* iterator, PluginReading* reading) {
   if (value) {
     reading->has_value = true;
     reading->value = tuple_get_int(value);
+    Tuple* min = dict_find(iterator, MESSAGE_KEY_PLUGIN_MIN);
+    Tuple* max = dict_find(iterator, MESSAGE_KEY_PLUGIN_MAX);
+    if (min && max) {
+      reading->min = tuple_get_int(min);
+      reading->max = tuple_get_int(max);
+      reading->has_range = reading->max > reading->min;
+    }
   }
   Tuple* at = dict_find(iterator, MESSAGE_KEY_PLUGIN_TIME);
   if (at && tuple_get_int(at) > 0) reading->time = tuple_get_int(at);

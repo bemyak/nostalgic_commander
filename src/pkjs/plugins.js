@@ -69,6 +69,10 @@ function entryMessage(n, property, payloads) {
   if (number && isNumber(number.value)) {
     message.PLUGIN_VALUE = hundredths(number.value);
     if (number.unit) message.PLUGIN_UNIT = fitGlyphs(number.unit);
+    if (isNumber(number.min) && isNumber(number.max)) {
+      message.PLUGIN_MIN = hundredths(number.min);
+      message.PLUGIN_MAX = hundredths(number.max);
+    }
   }
   if (p.timestamp && isNumber(p.timestamp.value)) {
     message.PLUGIN_TIME = Math.round(p.timestamp.value);

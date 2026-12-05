@@ -58,6 +58,8 @@
       "PLUGIN_TEXT",
       "PLUGIN_STATE",
       "PLUGIN_VALUE",
+      "PLUGIN_MIN",
+      "PLUGIN_MAX",
       "PLUGIN_UNIT",
       "PLUGIN_TIME",
       "WEATHER_AQI",

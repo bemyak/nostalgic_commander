@@ -6951,12 +6951,14 @@ void test_inbox_should_take_and_persist_a_plugin_entry(void) {
   mock_dict_add_cstring(MESSAGE_KEY_PLUGIN_PROPERTY, "battery_level");
   mock_dict_add_cstring(MESSAGE_KEY_PLUGIN_TEXT, "87%");
   mock_dict_add_int(MESSAGE_KEY_PLUGIN_VALUE, 8700);
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_MIN, 0);
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_MAX, 10000);
   mock_dict_add_cstring(MESSAGE_KEY_PLUGIN_UNIT, "%");
   inbox_received_callback(NULL, NULL);
   TEST_ASSERT_EQUAL_STRING("87%", s_plugin[1].text);
   TEST_ASSERT_EQUAL_STRING("%", s_plugin[1].unit);
   TEST_ASSERT_EQUAL_STRING("BATT", s_plugin[1].label);
-  TEST_ASSERT_TRUE(s_plugin[1].has_value);
+  TEST_ASSERT_TRUE(s_plugin[1].has_value && s_plugin[1].has_range);
   TEST_ASSERT_EQUAL_INT(8700, s_plugin[1].value);
   TEST_ASSERT_EQUAL_INT(PLUGIN_STATE_NONE, s_plugin[1].state);
   TEST_ASSERT_EQUAL_STRING("", s_plugin[0].label);
@@ -6973,6 +6975,7 @@ void test_inbox_should_take_and_persist_a_plugin_entry(void) {
   load_settings();
   TEST_ASSERT_EQUAL_STRING("87%", s_plugin[1].text);
   TEST_ASSERT_EQUAL_STRING("BATT", s_plugin[1].label);
+  TEST_ASSERT_TRUE(s_plugin[1].has_range);
 
   // A record of another size is from another layout.
   persist_write_data(PERSIST_KEY_PLUGIN_1, "87%", 4);
@@ -6993,10 +6996,12 @@ void test_inbox_plugin_entry_should_replace_the_whole_reading(void) {
   mock_dict_reset();
   mock_dict_add_int(MESSAGE_KEY_PLUGIN_INDEX, 0);
   mock_dict_add_int(MESSAGE_KEY_PLUGIN_VALUE, 500);
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_MIN, 0);
   inbox_received_callback(NULL, NULL);
   TEST_ASSERT_EQUAL_INT(PLUGIN_STATE_NONE, s_plugin[0].state);
   TEST_ASSERT_EQUAL_STRING("", s_plugin[0].text);
   TEST_ASSERT_TRUE(s_plugin[0].has_value);
+  TEST_ASSERT_FALSE(s_plugin[0].has_range);  // a minimum alone is no range
 }
 
 void test_plugin_label_should_be_the_property_s_first_word_in_four_capitals(void) {
@@ -7018,6 +7023,7 @@ void test_plugin_reading_should_show_a_checkbox_then_text_number_and_time(void) 
   s_plugin[0] = plugin_reading("Wi-Fi");
   s_plugin[0].state = 1;
   TEST_ASSERT_EQUAL_STRING("[x]", plugin_shown(&percent));
+  TEST_ASSERT_EQUAL_INT(-1, percent);
   s_plugin[0].state = 0;
   TEST_ASSERT_EQUAL_STRING("[ ]", plugin_shown(&percent));
 
@@ -7048,6 +7054,26 @@ void test_plugin_reading_should_show_a_checkbox_then_text_number_and_time(void) 
 
   s_plugin[0] = plugin_reading("");
   TEST_ASSERT_EQUAL_STRING("--", plugin_shown(&percent));
+}
+
+void test_plugin_number_with_a_range_should_fill_within_it(void) {
+  int percent = 0;
+  s_plugin[0] = plugin_reading("5");
+  s_plugin[0].has_value = s_plugin[0].has_range = true;
+  s_plugin[0].min = 0;
+  s_plugin[0].max = 1100;
+  s_plugin[0].value = 500;
+  plugin_shown(&percent);
+  TEST_ASSERT_EQUAL_INT(45, percent);
+  s_plugin[0].value = 1400;
+  plugin_shown(&percent);
+  TEST_ASSERT_EQUAL_INT(100, percent);
+  s_plugin[0].value = -200;
+  plugin_shown(&percent);
+  TEST_ASSERT_EQUAL_INT(0, percent);
+  s_plugin[0].has_range = false;
+  plugin_shown(&percent);
+  TEST_ASSERT_EQUAL_INT(-1, percent);
 }
 
 void test_plugin_reading_should_go_blank_two_hours_after_the_phone_last_sent_it(void) {
@@ -7105,6 +7131,40 @@ void test_plugin_window_should_draw_its_reading_fitted_or_no_data(void) {
   TEST_ASSERT_TRUE(has_text_run("--"));
 }
 
+// Bar fills of the primary text colour: x is set to the first one's left edge.
+static int plugin_bar_fills(int* x) {
+  int bars = 0;
+  for (int i = 0; i < mock_fill_rect_count; i++) {
+    if (mock_fill_rects[i].size.h == VGA16_CELL_H &&
+        gcolor_equal(mock_fill_rect_colors[i], s_active_theme->text_primary)) {
+      if (bars++ == 0) *x = mock_fill_rects[i].origin.x;
+    }
+  }
+  return bars;
+}
+
+void test_plugin_window_should_draw_a_bar_only_where_it_has_room(void) {
+  test_apply_theme();
+  s_complication_slots[SLOT_IDX_CENTER].source = DATA_SOURCE_PLUGIN_1;
+  s_complication_slots[SLOT_IDX_TOP_LEFT].source = DATA_SOURCE_PLUGIN_1;
+  s_complication_slots[SLOT_IDX_BOTTOM_LEFT].source = DATA_SOURCE_PLUGIN_1;
+  s_plugin[0] = plugin_reading("87%");
+  s_plugin[0].has_value = s_plugin[0].has_range = true;
+  s_plugin[0].value = 8700;
+  s_plugin[0].max = 10000;
+  render_canvas();
+  int x = -1;
+  TEST_ASSERT_EQUAL_INT(1, plugin_bar_fills(&x));
+  GRect centre = SLOT_RECT_CENTER;
+  TEST_ASSERT_TRUE(x > centre.origin.x && x < centre.origin.x + centre.size.w);
+  TEST_ASSERT_TRUE(has_text_run("87%"));
+
+  // A reading without a range is text in every window.
+  s_plugin[0].has_range = false;
+  render_canvas();
+  TEST_ASSERT_EQUAL_INT(0, plugin_bar_fills(&x));
+}
+
 void test_plugin_entry_change_should_pass_the_redraw_gate(void) {
   main_window_load(NULL);
   s_complication_slots[SLOT_IDX_BOTTOM_LEFT].source = DATA_SOURCE_PLUGIN_1;
@@ -7116,6 +7176,11 @@ void test_plugin_entry_change_should_pass_the_redraw_gate(void) {
   strcpy(s_plugin[0].text, "18°C");
   request_ui_redraw();
   TEST_ASSERT_EQUAL_INT(marks + 2, mock_mark_dirty_count);
+  s_plugin[0].has_value = s_plugin[0].has_range = true;
+  s_plugin[0].max = 100;
+  s_plugin[0].value = 50;
+  request_ui_redraw();
+  TEST_ASSERT_EQUAL_INT(marks + 3, mock_mark_dirty_count);
 }
 
 int main(void) {
@@ -7353,9 +7418,11 @@ int main(void) {
   RUN_TEST(test_inbox_plugin_entry_should_replace_the_whole_reading);
   RUN_TEST(test_plugin_label_should_be_the_property_s_first_word_in_four_capitals);
   RUN_TEST(test_plugin_reading_should_show_a_checkbox_then_text_number_and_time);
+  RUN_TEST(test_plugin_number_with_a_range_should_fill_within_it);
   RUN_TEST(test_plugin_reading_should_go_blank_two_hours_after_the_phone_last_sent_it);
   RUN_TEST(test_plugin_window_should_take_its_title_from_the_entry);
   RUN_TEST(test_plugin_window_should_draw_its_reading_fitted_or_no_data);
+  RUN_TEST(test_plugin_window_should_draw_a_bar_only_where_it_has_room);
   RUN_TEST(test_plugin_entry_change_should_pass_the_redraw_gate);
   RUN_TEST(test_inbox_should_land_every_field_of_a_full_weather_payload);
   RUN_TEST(test_crt_should_not_capture_the_framebuffer_while_disabled);
