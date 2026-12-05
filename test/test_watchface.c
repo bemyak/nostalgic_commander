@@ -6933,7 +6933,7 @@ void test_fit_to_cells_should_count_a_degree_sign_as_one_cell(void) {
 
 // A reading as the watch holds it, for the drawing and formatting tests.
 static PluginReading plugin_reading(const char* text) {
-  PluginReading reading = {.state = PLUGIN_STATE_NONE};
+  PluginReading reading = {.state = PLUGIN_STATE_NONE, .stamp = 1};
   snprintf(reading.text, sizeof(reading.text), "%s", text);
   return reading;
 }
@@ -7048,6 +7048,36 @@ void test_plugin_reading_should_show_a_checkbox_then_text_number_and_time(void) 
 
   s_plugin[0] = plugin_reading("");
   TEST_ASSERT_EQUAL_STRING("--", plugin_shown(&percent));
+}
+
+void test_plugin_reading_should_go_blank_two_hours_after_the_phone_last_sent_it(void) {
+  mock_persist_reset();
+  mock_dict_reset();
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_INDEX, 0);
+  mock_dict_add_cstring(MESSAGE_KEY_PLUGIN_PROPERTY, "temperature");
+  mock_dict_add_cstring(MESSAGE_KEY_PLUGIN_TEXT, "18°C");
+  inbox_received_callback(NULL, NULL);
+  time_t heard = s_plugin[0].stamp;
+  TEST_ASSERT_TRUE(heard > 0);
+
+  plugin_expire(heard + PLUGIN_STALE_AGE_S);
+  TEST_ASSERT_EQUAL_STRING("18°C", s_plugin[0].text);
+  plugin_expire(heard + PLUGIN_STALE_AGE_S + 1);
+  TEST_ASSERT_EQUAL_STRING("", s_plugin[0].text);
+  TEST_ASSERT_EQUAL_STRING("TEMP", s_plugin[0].label);  // still names what it waits for
+
+  // The same reading again is news that it still holds.
+  inbox_received_callback(NULL, NULL);
+  TEST_ASSERT_EQUAL_STRING("18°C", s_plugin[0].text);
+
+  // A restart keeps a fresh reading but not a stale one.
+  memset(s_plugin, 0, sizeof(s_plugin));
+  load_settings();
+  TEST_ASSERT_EQUAL_STRING("18°C", s_plugin[0].text);
+  s_plugin[0].stamp = (int32_t)(time(NULL) - PLUGIN_STALE_AGE_S - 60);
+  persist_write_data(PERSIST_KEY_PLUGIN_1, &s_plugin[0], sizeof(s_plugin[0]));
+  load_settings();
+  TEST_ASSERT_EQUAL_STRING("", s_plugin[0].text);
 }
 
 void test_plugin_window_should_take_its_title_from_the_entry(void) {
@@ -7323,6 +7353,7 @@ int main(void) {
   RUN_TEST(test_inbox_plugin_entry_should_replace_the_whole_reading);
   RUN_TEST(test_plugin_label_should_be_the_property_s_first_word_in_four_capitals);
   RUN_TEST(test_plugin_reading_should_show_a_checkbox_then_text_number_and_time);
+  RUN_TEST(test_plugin_reading_should_go_blank_two_hours_after_the_phone_last_sent_it);
   RUN_TEST(test_plugin_window_should_take_its_title_from_the_entry);
   RUN_TEST(test_plugin_window_should_draw_its_reading_fitted_or_no_data);
   RUN_TEST(test_plugin_entry_change_should_pass_the_redraw_gate);

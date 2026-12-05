@@ -71,6 +71,9 @@
 #define WEATHER_CACHE_MAX_AGE_S (30 * 60)
 // Weather older than this reads as no data.
 #define WEATHER_STALE_AGE_S (2 * 60 * 60)
+// A Pebble complication's reading unheard for this long reads as no data, as
+// the weather does. The phone resends held readings well within it.
+#define PLUGIN_STALE_AGE_S (2 * 60 * 60)
 // How far ahead of the watch clock a payload's fetch time may claim to be.
 #define WEATHER_STAMP_FUTURE_SLACK_S 60
 // The weather fetch rides this minute edge of the hour clock.
@@ -117,6 +120,8 @@ bool weather_fetch_on_reconnect(bool needs_weather, time_t stamp, time_t now, ti
 void weather_expire(time_t now);
 // Every weather reading back to its sentinel, and the cache marked unusable.
 void weather_discard(void);
+// Drops the Pebble complication readings older than PLUGIN_STALE_AGE_S.
+void plugin_expire(time_t now);
 // An entry's default title: its property's first word, PLUGIN_LABEL_CELLS
 // letters, in capitals ("battery_level" gives BATT).
 #define PLUGIN_LABEL_CELLS 4

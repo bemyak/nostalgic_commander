@@ -209,6 +209,7 @@ typedef struct {
   char label[PLUGIN_LABEL_LEN];  // from the property's name
   int32_t value;                 // hundredths, valid with has_value
   int32_t time;                  // epoch seconds, 0 for none
+  int32_t stamp;                 // when the watch last heard it, 0 for never
   int8_t state;                  // PLUGIN_STATE_NONE, 0 or 1
   bool has_value;
 } PluginReading;

@@ -191,6 +191,7 @@ static void tick_handler(struct tm* tick_time, TimeUnits units_changed) {
   // Quiet Time has no OS event, so it is polled on the minute tick.
   s_quiet_time_active = quiet_time_is_active();
   weather_expire(time(NULL));
+  plugin_expire(time(NULL));
   refresh_state();
   // Fetch on the tick edge only. refresh_state() also runs from
   // inbox_received_callback; triggering there too re-armed the fetch on

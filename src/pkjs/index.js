@@ -332,16 +332,21 @@ function readClaySettings() {
 
 // Pebble complications: one subscription to the user's list, and one per
 // entry a window shows. Each update goes to the watch unless it is what the
-// watch already has.
+// watch already has. A plugin may stay quiet while its reading holds, so the
+// held readings are resent on a cadence that keeps them inside the watch's
+// PLUGIN_STALE_AGE_S.
 var PLUGIN_SEND_MAX_RETRIES = 2;
 var PLUGIN_SEND_RETRY_DELAY_MS = 2 * 1000;
+var PLUGIN_RESEND_MS = 30 * 60 * 1000;
 var pluginEntries = [];
 var pluginSubscriptions = [];
 var pluginSent = [];
+var pluginHeld = [];
 
 function sendPluginEntry(message, attempt) {
   var n = message.PLUGIN_INDEX;
   var sent = JSON.stringify(message);
+  pluginHeld[n] = message;
   if (!attempt && pluginSent[n] === sent) return;
   pluginSent[n] = sent;
   Pebble.sendAppMessage(
@@ -359,9 +364,18 @@ function sendPluginEntry(message, attempt) {
       });
 }
 
+function resendPluginEntries() {
+  pluginHeld.forEach(function(message, n) {
+    if (!message) return;
+    pluginSent[n] = undefined;
+    sendPluginEntry(message);
+  });
+}
+
 function subscribePluginEntries() {
   pluginSubscriptions.forEach(function(subscription) { subscription.unsubscribe(); });
   pluginSubscriptions = [];
+  pluginHeld = [];
   plugins.wantedEntries(readClaySettings()).forEach(function(n) {
     var entry = pluginEntries[n];
     if (!entry) {
@@ -401,6 +415,7 @@ Pebble.addEventListener('ready', function() {
       },
       onError: function(err) { console.log('Pebble complications list: ' + err.code); },
     });
+    setInterval(resendPluginEntries, PLUGIN_RESEND_MS);
   }
   // Don't fetch proactively. The watch requests on launch when its own cache
   // is stale and a weather slot exists, retries a dropped request on its side,

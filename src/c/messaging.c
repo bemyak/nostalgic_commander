@@ -264,6 +264,26 @@ void weather_discard(void) {
   persist_write_int(PERSIST_KEY_WEATHER_TIMESTAMP, 0);
 }
 
+// Empties a reading but keeps its label: the window still names what it
+// waits for.
+static void plugin_clear(PluginReading* reading) {
+  char label[PLUGIN_LABEL_LEN];
+  memcpy(label, reading->label, sizeof(label));
+  memset(reading, 0, sizeof(*reading));
+  memcpy(reading->label, label, sizeof(label));
+  reading->state = PLUGIN_STATE_NONE;
+}
+
+void plugin_expire(time_t now) {
+  for (int n = 0; n < PLUGIN_COUNT; n++) {
+    int32_t stamp = s_plugin[n].stamp;
+    if (stamp <= 0 || stamp > now + WEATHER_STAMP_FUTURE_SLACK_S ||
+        now - stamp > PLUGIN_STALE_AGE_S) {
+      plugin_clear(&s_plugin[n]);
+    }
+  }
+}
+
 void plugin_label_from(const char* property, char* label, size_t len) {
   size_t i = 0;
   for (; property[i] && property[i] != '_' && i < PLUGIN_LABEL_CELLS && i + 1 < len; i++) {
@@ -298,6 +318,7 @@ static void plugin_take(DictionaryIterator* iterator, PluginReading* reading) {
   }
   Tuple* at = dict_find(iterator, MESSAGE_KEY_PLUGIN_TIME);
   if (at && tuple_get_int(at) > 0) reading->time = tuple_get_int(at);
+  reading->stamp = (int32_t)time(NULL);
 }
 
 bool load_weather_cache(void) {
@@ -382,6 +403,7 @@ void load_settings(void) {
       reading->label[PLUGIN_LABEL_LEN - 1] = '\0';
     }
   }
+  plugin_expire(time(NULL));
 }
 
 static void send_weather_request(void) {
