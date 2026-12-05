@@ -25,9 +25,9 @@ test('config has three sections, inline save, submit, defaults, and quit in orde
     assert.equal(config[i].type, 'button');
     assert.equal(config[i].messageKey, undefined);
   }
-  assert.equal(config[0].items.length, 8);  // heading + seven settings
-  assert.equal(config[1].items.length, 8);  // heading + five effect settings + test-sound pair
-  assert.equal(config[2].items.length, 7);  // heading + six slot selects
+  assert.equal(config[0].items.length, 8);   // heading + seven settings
+  assert.equal(config[1].items.length, 8);   // heading + five effect settings + test-sound pair
+  assert.equal(config[2].items.length, 13);  // heading + six slot selects, each with its title
 });
 
 test('every messageKey appears exactly once and every default is valid', () => {
@@ -46,7 +46,7 @@ test('every messageKey appears exactly once and every default is valid', () => {
       }
     }
   }
-  assert.equal(seen.size, 19);
+  assert.equal(seen.size, 25);
 });
 
 test('shipped defaults match the C-side boots', () => {

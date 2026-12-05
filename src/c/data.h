@@ -196,12 +196,15 @@ extern ComplicationSlot s_complication_slots[NUM_SLOTS];
 // --- Pebble complications ---
 // One entry of the user's list as the phone last sent it: the plugin's shapes
 // the face can show, in the font's glyphs and whole hundredths. The watch
-// picks one to show (complication.c's fmt_plugin).
+// picks one to show (complication.c's fmt_plugin). A window's title
+// (s_slot_label) overrides the entry's label.
 #define PLUGIN_COUNT 5
 // 22 cells (a centre window), two bytes for a degree sign.
 #define PLUGIN_TEXT_LEN 48
 #define PLUGIN_UNIT_LEN 8
 #define PLUGIN_LABEL_LEN 8
+// The centre window's title width in cells, and a NUL.
+#define SLOT_LABEL_LEN 24
 #define PLUGIN_STATE_NONE -1
 typedef struct {
   char text[PLUGIN_TEXT_LEN];
@@ -217,6 +220,7 @@ typedef struct {
   bool has_range;
 } PluginReading;
 extern PluginReading s_plugin[PLUGIN_COUNT];
+extern char s_slot_label[NUM_SLOTS][SLOT_LABEL_LEN];
 
 // Which list entry (0-based) a source shows; -1 for every other source.
 int plugin_index(ComplicationDataSource source);

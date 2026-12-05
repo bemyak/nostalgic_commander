@@ -85,6 +85,7 @@ PluginReading s_plugin[PLUGIN_COUNT] = {{.state = PLUGIN_STATE_NONE},
                                         {.state = PLUGIN_STATE_NONE},
                                         {.state = PLUGIN_STATE_NONE},
                                         {.state = PLUGIN_STATE_NONE}};
+char s_slot_label[NUM_SLOTS][SLOT_LABEL_LEN];
 
 int plugin_index(ComplicationDataSource source) {
   int n = (int)source - DATA_SOURCE_PLUGIN_1;

@@ -59,12 +59,19 @@
 #define PERSIST_KEY_SETTINGS_CRT_DEGAUSS 1042
 #define PERSIST_KEY_SETTINGS_DEGAUSS_VOLUME 1043
 #define PERSIST_KEY_SETTINGS_NIGHT_THEME 1044
-// Pebble complications: each list entry's last reading (a PluginReading).
+// Pebble complications: each list entry's last reading (a PluginReading), and
+// each window's title.
 #define PERSIST_KEY_PLUGIN_1 1045
 #define PERSIST_KEY_PLUGIN_2 1046
 #define PERSIST_KEY_PLUGIN_3 1047
 #define PERSIST_KEY_PLUGIN_4 1048
 #define PERSIST_KEY_PLUGIN_5 1049
+#define PERSIST_KEY_SLOT_1_LABEL 1050
+#define PERSIST_KEY_SLOT_2_LABEL 1051
+#define PERSIST_KEY_SLOT_3_LABEL 1052
+#define PERSIST_KEY_SLOT_4_LABEL 1053
+#define PERSIST_KEY_SLOT_5_LABEL 1054
+#define PERSIST_KEY_SLOT_6_LABEL 1055
 
 // A reading older than this is refetched; it still shows until
 // WEATHER_STALE_AGE_S.
@@ -81,7 +88,9 @@
 // A flapping link must not turn each reconnect into a request.
 #define WEATHER_RECONNECT_MIN_GAP_S 60
 
-#define APP_MESSAGE_INBOX_SIZE 256
+// The settings page sends every setting in one message, the six window
+// titles included: about 380 bytes at most.
+#define APP_MESSAGE_INBOX_SIZE 512
 // The weather request: a dictionary count byte plus four uint8 tuples of
 // 7 header + 1 value bytes each = 33 bytes.
 #define APP_MESSAGE_OUTBOX_SIZE 64

@@ -564,7 +564,7 @@ const char* get_slot_label(int slot) {
   ComplicationDataSource source = s_complication_slots[slot].source;
   int n = plugin_index(source);
   if (n < 0) return get_source_label(source);
-  return s_plugin[n].label;
+  return s_slot_label[slot][0] ? s_slot_label[slot] : s_plugin[n].label;
 }
 
 void get_source_data(ComplicationDataSource source, char* val_buf, int val_len, int* percent) {

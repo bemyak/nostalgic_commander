@@ -39,6 +39,12 @@ void draw_ascii_window(GContext* ctx, GRect rect, const char* title) {
   int w = rect.size.w;
   int top = y + TITLE_BORDER_DROP;
 
+  // A window title the user typed may be wider than this window holds.
+  char fitted[SLOT_LABEL_LEN];
+  snprintf(fitted, sizeof(fitted), "%s", title);
+  fit_to_cells(fitted, (w - 10 - 4) / VGA16_CHAR_W);  // the width clamp and padding below
+  title = fitted;
+
   draw_frame_sides(ctx, rect);
 
   // Top border (solid, with title gap)
@@ -991,8 +997,8 @@ void canvas_update_proc(Layer* layer, GContext* ctx) {
 typedef struct {
   const WatchTheme* theme;
   ComplicationDataSource source[NUM_SLOTS];
-  // A Pebble complication's title changes with its entry.
-  char label[NUM_SLOTS][PLUGIN_LABEL_LEN];
+  // A Pebble complication's title changes with its entry and the settings.
+  char label[NUM_SLOTS][SLOT_LABEL_LEN];
   char text[NUM_SLOTS][40];
   int percent[NUM_SLOTS];
   // Charging flips the battery band without touching its text or fill ratio;

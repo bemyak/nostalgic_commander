@@ -57,6 +57,12 @@ uint32_t MESSAGE_KEY_PLUGIN_MIN = 151;
 uint32_t MESSAGE_KEY_PLUGIN_MAX = 152;
 uint32_t MESSAGE_KEY_PLUGIN_UNIT = 153;
 uint32_t MESSAGE_KEY_PLUGIN_TIME = 154;
+uint32_t MESSAGE_KEY_SLOT_1_LABEL = 155;
+uint32_t MESSAGE_KEY_SLOT_2_LABEL = 156;
+uint32_t MESSAGE_KEY_SLOT_3_LABEL = 157;
+uint32_t MESSAGE_KEY_SLOT_4_LABEL = 158;
+uint32_t MESSAGE_KEY_SLOT_5_LABEL = 159;
+uint32_t MESSAGE_KEY_SLOT_6_LABEL = 160;
 
 // Implementations
 void app_event_loop(void) {}
@@ -570,7 +576,7 @@ void layer_set_update_proc(Layer* layer, LayerUpdateProc update_proc) {
 static struct {
   uint32_t key;
   int32_t value;
-  uint8_t data[128];
+  uint8_t data[128];  // strings and data records
   int size;
 } s_mock_persist[MOCK_PERSIST_MAX_KEYS];
 static int s_mock_persist_count = 0;
@@ -627,6 +633,15 @@ int persist_read_data(const uint32_t key, void* buffer, const size_t buffer_size
 int persist_get_size(const uint32_t key) {
   int slot = mock_persist_slot(key);
   return slot < 0 ? E_DOES_NOT_EXIST : s_mock_persist[slot].size;
+}
+int persist_write_string(const uint32_t key, const char* cstring) {
+  return persist_write_data(key, cstring, strlen(cstring) + 1);
+}
+int persist_read_string(const uint32_t key, char* buffer, const size_t buffer_size) {
+  int slot = mock_persist_slot(key);
+  if (slot < 0) return E_DOES_NOT_EXIST;
+  snprintf(buffer, buffer_size, "%s", (const char*)s_mock_persist[slot].data);
+  return (int)strlen(buffer) + 1;
 }
 status_t persist_delete(const uint32_t key) {
   int slot = mock_persist_slot(key);

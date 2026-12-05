@@ -20,6 +20,19 @@ static void persist_write_int_if_changed(uint32_t key, int32_t value) {
   }
 }
 
+static void take_string(Tuple* tuple, char* buf, size_t len, uint32_t persist_key) {
+  if (!tuple || tuple->type != TUPLE_CSTRING) return;
+  char value[SLOT_LABEL_LEN];
+  snprintf(value, len < sizeof(value) ? len : sizeof(value), "%s", tuple->value->cstring);
+  if (strcmp(value, buf) == 0) return;
+  strcpy(buf, value);
+  persist_write_string(persist_key, buf);
+}
+
+static void load_string(uint32_t persist_key, char* buf, size_t len) {
+  if (persist_exists(persist_key)) persist_read_string(persist_key, buf, len);
+}
+
 // Accepts whatever width the wire used, and the strings Clay sends.
 // TUPLE_INT reads the signed members: a negative value keeps its sign at
 // any width.
@@ -133,6 +146,15 @@ static const MessageField s_slot_keys[NUM_SLOTS] = {
     {&MESSAGE_KEY_SLOT_4, PERSIST_KEY_SLOT_4, NULL, 0},
     {&MESSAGE_KEY_SLOT_5, PERSIST_KEY_SLOT_5, NULL, 0},
     {&MESSAGE_KEY_SLOT_6, PERSIST_KEY_SLOT_6, NULL, 0},
+};
+
+static const MessageField s_slot_label_keys[NUM_SLOTS] = {
+    {&MESSAGE_KEY_SLOT_1_LABEL, PERSIST_KEY_SLOT_1_LABEL, NULL, 0},
+    {&MESSAGE_KEY_SLOT_2_LABEL, PERSIST_KEY_SLOT_2_LABEL, NULL, 0},
+    {&MESSAGE_KEY_SLOT_3_LABEL, PERSIST_KEY_SLOT_3_LABEL, NULL, 0},
+    {&MESSAGE_KEY_SLOT_4_LABEL, PERSIST_KEY_SLOT_4_LABEL, NULL, 0},
+    {&MESSAGE_KEY_SLOT_5_LABEL, PERSIST_KEY_SLOT_5_LABEL, NULL, 0},
+    {&MESSAGE_KEY_SLOT_6_LABEL, PERSIST_KEY_SLOT_6_LABEL, NULL, 0},
 };
 
 void save_weather_cache(void) {
@@ -399,6 +421,7 @@ void load_settings(void) {
     if (persist_exists(s_slot_keys[i].persist_key)) {
       s_complication_slots[i].source = known_source(persist_read_int(s_slot_keys[i].persist_key));
     }
+    load_string(s_slot_label_keys[i].persist_key, s_slot_label[i], SLOT_LABEL_LEN);
   }
   // A record of another size is from another layout: no reading.
   for (int n = 0; n < PLUGIN_COUNT; n++) {
@@ -513,6 +536,11 @@ void inbox_received_callback(DictionaryIterator* iterator, void* context) {
       crt_apply_setting_change();
     }
     persist_write_int_if_changed(s_settings_fields[i].persist_key, *s_settings_fields[i].target);
+  }
+
+  for (int i = 0; i < NUM_SLOTS; i++) {
+    take_string(dict_find(iterator, *s_slot_label_keys[i].message_key), s_slot_label[i],
+                SLOT_LABEL_LEN, s_slot_label_keys[i].persist_key);
   }
 
   Tuple* plugin_tuple = dict_find(iterator, MESSAGE_KEY_PLUGIN_INDEX);

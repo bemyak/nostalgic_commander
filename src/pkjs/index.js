@@ -21,6 +21,21 @@ function customFn(minified) {
     theme.on('change', syncTheme);
     syncTheme();
     clayConfig.getItemByMessageKey('CHIME_TEST').hide();
+    // A window's title field only matters for a Pebble complication (39-43).
+    ['1', '2', '3', '4', '5', '6'].forEach(function(n) {
+      var slot = clayConfig.getItemByMessageKey('SLOT_' + n);
+      var title = clayConfig.getItemByMessageKey('SLOT_' + n + '_LABEL');
+      function syncTitle() {
+        var source = Number(slot.get());
+        if (source >= 39 && source <= 43) {
+          title.show();
+        } else {
+          title.hide();
+        }
+      }
+      slot.on('change', syncTitle);
+      syncTitle();
+    });
     var degauss = clayConfig.getItemByMessageKey('SETTINGS_CRT_DEGAUSS');
     var degaussVolume = clayConfig.getItemByMessageKey('SETTINGS_DEGAUSS_VOLUME');
     function syncDegaussVolume() {

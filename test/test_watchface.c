@@ -84,6 +84,7 @@ static void reset_all_state(void) {
   set_slots(kSlotsBoot);
   memset(s_plugin, 0, sizeof(s_plugin));
   for (int n = 0; n < PLUGIN_COUNT; n++) s_plugin[n].state = PLUGIN_STATE_NONE;
+  memset(s_slot_label, 0, sizeof(s_slot_label));
 
   // File-scope caches and counters (main.c / drawing.c).
   s_weather_request_retries = 0;
@@ -7106,13 +7107,43 @@ void test_plugin_reading_should_go_blank_two_hours_after_the_phone_last_sent_it(
   TEST_ASSERT_EQUAL_STRING("", s_plugin[0].text);
 }
 
-void test_plugin_window_should_take_its_title_from_the_entry(void) {
+void test_inbox_should_take_and_persist_window_titles(void) {
+  mock_persist_reset();
+  mock_dict_reset();
+  mock_dict_add_cstring(MESSAGE_KEY_SLOT_3_LABEL, "OUT");
+  mock_dict_add_cstring(MESSAGE_KEY_SLOT_6_LABEL, "PHONE BATTERY LEVEL");
+  inbox_received_callback(NULL, NULL);
+  TEST_ASSERT_EQUAL_STRING("OUT", s_slot_label[SLOT_IDX_BOTTOM_LEFT]);
+  TEST_ASSERT_EQUAL_STRING("PHONE BATTERY LEVEL", s_slot_label[SLOT_IDX_CENTER]);
+  memset(s_slot_label, 0, sizeof(s_slot_label));
+  load_settings();
+  TEST_ASSERT_EQUAL_STRING("OUT", s_slot_label[SLOT_IDX_BOTTOM_LEFT]);
+  TEST_ASSERT_EQUAL_STRING("PHONE BATTERY LEVEL", s_slot_label[SLOT_IDX_CENTER]);
+}
+
+void test_plugin_window_should_take_its_title_from_the_slot_then_the_entry(void) {
   s_complication_slots[SLOT_IDX_BOTTOM_LEFT].source = DATA_SOURCE_PLUGIN_1;
   strcpy(s_plugin[0].label, "TEMP");
   TEST_ASSERT_EQUAL_STRING("TEMP", get_slot_label(SLOT_IDX_BOTTOM_LEFT));
-  // A built-in source keeps its own title.
+  strcpy(s_slot_label[SLOT_IDX_BOTTOM_LEFT], "OUT");
+  TEST_ASSERT_EQUAL_STRING("OUT", get_slot_label(SLOT_IDX_BOTTOM_LEFT));
+  // A built-in source keeps its own title whatever the window's title says.
   s_complication_slots[SLOT_IDX_BOTTOM_LEFT].source = DATA_SOURCE_STEPS;
   TEST_ASSERT_EQUAL_STRING("STEP", get_slot_label(SLOT_IDX_BOTTOM_LEFT));
+}
+
+void test_window_title_should_be_cut_to_what_its_window_holds(void) {
+  test_apply_theme();
+  s_complication_slots[SLOT_IDX_BOTTOM_LEFT].source = DATA_SOURCE_PLUGIN_1;
+  s_complication_slots[SLOT_IDX_TOP_LEFT].source = DATA_SOURCE_PLUGIN_1;
+  s_complication_slots[SLOT_IDX_CENTER].source = DATA_SOURCE_PLUGIN_1;
+  strcpy(s_slot_label[SLOT_IDX_BOTTOM_LEFT], "PHONE BATTERY LEVEL");
+  strcpy(s_slot_label[SLOT_IDX_TOP_LEFT], "PHONE BATTERY LEVEL");
+  strcpy(s_slot_label[SLOT_IDX_CENTER], "PHONE BATTERY LEVEL");
+  render_canvas();
+  TEST_ASSERT_TRUE(has_text_run("PHONE"));  // six cells, and the space dropped
+  TEST_ASSERT_TRUE(has_text_run("PHONE BAT"));
+  TEST_ASSERT_TRUE(has_text_run("PHONE BATTERY LEVEL"));
 }
 
 void test_plugin_window_should_draw_its_reading_fitted_or_no_data(void) {
@@ -7420,7 +7451,9 @@ int main(void) {
   RUN_TEST(test_plugin_reading_should_show_a_checkbox_then_text_number_and_time);
   RUN_TEST(test_plugin_number_with_a_range_should_fill_within_it);
   RUN_TEST(test_plugin_reading_should_go_blank_two_hours_after_the_phone_last_sent_it);
-  RUN_TEST(test_plugin_window_should_take_its_title_from_the_entry);
+  RUN_TEST(test_inbox_should_take_and_persist_window_titles);
+  RUN_TEST(test_plugin_window_should_take_its_title_from_the_slot_then_the_entry);
+  RUN_TEST(test_window_title_should_be_cut_to_what_its_window_holds);
   RUN_TEST(test_plugin_window_should_draw_its_reading_fitted_or_no_data);
   RUN_TEST(test_plugin_window_should_draw_a_bar_only_where_it_has_room);
   RUN_TEST(test_plugin_entry_change_should_pass_the_redraw_gate);

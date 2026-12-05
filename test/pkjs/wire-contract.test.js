@@ -376,5 +376,11 @@ test('the C boot defaults equal the Clay shipped defaults', () => {
   // CHIME_TEST is an action flag with no C-side setting to boot from; pinned
   // in config.test.js instead.
   shipped.delete('CHIME_TEST');
+  // Window titles are strings, outside the scraper's reach: the watch boots
+  // them empty (data.c), so the page must ship them empty.
+  for (const key of ['SLOT_1', 'SLOT_2', 'SLOT_3', 'SLOT_4', 'SLOT_5', 'SLOT_6']) {
+    assert.equal(shipped.get(key + '_LABEL'), '', key + '_LABEL');
+    shipped.delete(key + '_LABEL');
+  }
   assert.deepEqual(shipped, boots);
 });
