@@ -292,24 +292,17 @@ static void draw_shade_run(GContext* ctx, GRect row, int cell, int cells, const 
 }
 
 // A DOS progress bar: full blocks for the filled part, light shade for the
-// track, and the percentage right-aligned after it. Keeping the reading outside
-// the bar means nothing has to stay legible on top of a fill.
-static void draw_progress_bar(GContext* ctx, GRect box_rect, int percent, bool has_reading,
-                              GColor fill) {
+// track, and `value` right-aligned in the last `value_cells` after it. Keeping
+// the reading outside the bar means nothing has to stay legible on top of a
+// fill.
+static void draw_bar(GContext* ctx, GRect box_rect, int fill_percent, const char* value,
+                     int value_cells, GColor fill) {
   GRect band = status_band_rect(box_rect);
   int cells = band.size.w / VGA16_CHAR_W;
-  int bar_cells = cells - BAR_VALUE_CELLS - 1;  // one cell of gap before the value
+  int bar_cells = cells - value_cells - 1;  // one cell of gap before the value
   if (bar_cells < 1) return;
 
-  if (percent < 0) percent = 0;
-
-  // The fill stops at the end of the bar, but the reading beside it does not —
-  // 250% of a step goal is worth seeing. It caps at BAR_VALUE_MAX because that
-  // is the widest number BAR_VALUE_CELLS can hold.
-  int fill_percent = percent > 100 ? 100 : percent;
-  if (percent > BAR_VALUE_MAX) percent = BAR_VALUE_MAX;
-
-  int filled = has_reading ? (fill_percent * bar_cells) / 100 : 0;
+  int filled = (fill_percent * bar_cells) / 100;
 
   GRect row = value_row_rect(box_rect, band.origin.x, band.size.w, cells);
 
@@ -321,6 +314,18 @@ static void draw_progress_bar(GContext* ctx, GRect box_rect, int percent, bool h
                        0, GCornerNone);
   }
   draw_shade_run(ctx, row, filled, bar_cells - filled, BAR_TRACK, s_active_theme->frame);
+  draw_run(ctx, row, cells - utf8_cells(value), value, strlen(value), s_active_theme->text_primary);
+}
+
+static void draw_progress_bar(GContext* ctx, GRect box_rect, int percent, bool has_reading,
+                              GColor fill) {
+  if (percent < 0) percent = 0;
+
+  // The fill stops at the end of the bar, but the reading beside it does not —
+  // 250% of a step goal is worth seeing. It caps at BAR_VALUE_MAX because that
+  // is the widest number BAR_VALUE_CELLS can hold.
+  int fill_percent = percent > 100 ? 100 : percent;
+  if (percent > BAR_VALUE_MAX) percent = BAR_VALUE_MAX;
 
   char value[8];
   if (has_reading) {
@@ -328,7 +333,7 @@ static void draw_progress_bar(GContext* ctx, GRect box_rect, int percent, bool h
   } else {
     snprintf(value, sizeof(value), "%*s", BAR_VALUE_CELLS, "--");
   }
-  draw_run(ctx, row, bar_cells + 1, value, strlen(value), s_active_theme->text_primary);
+  draw_bar(ctx, box_rect, has_reading ? fill_percent : 0, value, BAR_VALUE_CELLS, fill);
 }
 
 void draw_steps_bar_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source) {
