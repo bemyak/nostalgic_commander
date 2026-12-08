@@ -81,6 +81,11 @@
 // A Pebble complication's reading unheard for this long reads as no data, as
 // the weather does. The phone resends held readings well within it.
 #define PLUGIN_STALE_AGE_S (2 * 60 * 60)
+// The phone's resend runs on its own timers, which a sleeping phone can hold
+// back. Past this age the watch asks for a fresh reading itself, every
+// PLUGIN_REFRESH_GAP_S, so a reply can land before PLUGIN_STALE_AGE_S.
+#define PLUGIN_REFRESH_AGE_S (105 * 60)
+#define PLUGIN_REFRESH_GAP_S (10 * 60)
 // How far ahead of the watch clock a payload's fetch time may claim to be.
 #define WEATHER_STAMP_FUTURE_SLACK_S 60
 // The weather fetch rides this minute edge of the hour clock.
@@ -131,6 +136,13 @@ void weather_expire(time_t now);
 void weather_discard(void);
 // Drops the Pebble complication readings older than PLUGIN_STALE_AGE_S.
 void plugin_expire(time_t now);
+// Whether a reading stamped `stamp` is due a refresh request (`last_request`
+// 0 = none yet).
+bool plugin_refresh_due(time_t stamp, time_t now, time_t last_request);
+// Asks the phone for fresh readings when a shown one is due.
+void request_plugins_if_due(time_t now);
+// Whether the message the outbox just settled was that request; clears it.
+bool plugin_request_settled(void);
 // An entry's default title: its property's first word, PLUGIN_LABEL_CELLS
 // letters, in capitals ("battery_level" gives BATT).
 #define PLUGIN_LABEL_CELLS 4

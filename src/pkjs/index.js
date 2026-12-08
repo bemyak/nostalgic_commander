@@ -349,7 +349,9 @@ function readClaySettings() {
 // entry a window shows. Each update goes to the watch unless it is what the
 // watch already has. A plugin may stay quiet while its reading holds, so the
 // held readings are resent on a cadence that keeps them inside the watch's
-// PLUGIN_STALE_AGE_S.
+// PLUGIN_STALE_AGE_S. A sleeping phone can hold that cadence back, so the
+// watch also asks (PLUGIN_REQUEST); a fresh subscription asks every plugin at
+// once, and everything it gets goes to the watch, unchanged or not.
 var PLUGIN_SEND_MAX_RETRIES = 2;
 var PLUGIN_SEND_RETRY_DELAY_MS = 2 * 1000;
 var PLUGIN_RESEND_MS = 30 * 60 * 1000;
@@ -440,6 +442,13 @@ Pebble.addEventListener('ready', function() {
 });
 
 Pebble.addEventListener('appmessage', function(e) {
+  if (e && e.payload && e.payload.PLUGIN_REQUEST !== undefined) {
+    if (Pebble.subscribeToSource) {
+      pluginSent = [];
+      subscribePluginEntries();
+    }
+    return;
+  }
   // The watch asks on launch when its persisted cache is stale, and on a
   // fixed :00/:30 cadence regardless of cache age — always fetch.
   console.log('AppMessage received!');

@@ -306,6 +306,39 @@ void plugin_expire(time_t now) {
   }
 }
 
+bool plugin_refresh_due(time_t stamp, time_t now, time_t last_request) {
+  time_t age = now - stamp;
+  return stamp > 0 && age >= PLUGIN_REFRESH_AGE_S && age <= PLUGIN_STALE_AGE_S &&
+         (last_request == 0 || now - last_request >= PLUGIN_REFRESH_GAP_S);
+}
+
+static time_t s_plugin_last_request;
+static bool s_plugin_request_in_flight;
+
+void request_plugins_if_due(time_t now) {
+  if (!s_connected) return;
+  for (int n = 0; n < PLUGIN_COUNT; n++) {
+    if (!any_slot_backed_by((ComplicationDataSource)(DATA_SOURCE_PLUGIN_1 + n)) ||
+        !plugin_refresh_due(s_plugin[n].stamp, now, s_plugin_last_request)) {
+      continue;
+    }
+    // A busy outbox (a weather request in flight) leaves it for the next tick.
+    DictionaryIterator* iter = NULL;
+    if (app_message_outbox_begin(&iter) != APP_MSG_OK || iter == NULL) return;
+    dict_write_uint8(iter, MESSAGE_KEY_PLUGIN_REQUEST, 1);
+    if (app_message_outbox_send() != APP_MSG_OK) return;
+    s_plugin_last_request = now;
+    s_plugin_request_in_flight = true;
+    return;
+  }
+}
+
+bool plugin_request_settled(void) {
+  bool was = s_plugin_request_in_flight;
+  s_plugin_request_in_flight = false;
+  return was;
+}
+
 void plugin_label_from(const char* property, char* label, size_t len) {
   size_t i = 0;
   for (; property[i] && property[i] != '_' && i < PLUGIN_LABEL_CELLS && i + 1 < len; i++) {

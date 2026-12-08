@@ -62,6 +62,7 @@
       "PLUGIN_MAX",
       "PLUGIN_UNIT",
       "PLUGIN_TIME",
+      "PLUGIN_REQUEST",
       "SLOT_1_LABEL",
       "SLOT_2_LABEL",
       "SLOT_3_LABEL",

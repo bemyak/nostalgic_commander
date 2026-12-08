@@ -84,6 +84,8 @@ static void reset_all_state(void) {
   set_slots(kSlotsBoot);
   memset(s_plugin, 0, sizeof(s_plugin));
   for (int n = 0; n < PLUGIN_COUNT; n++) s_plugin[n].state = PLUGIN_STATE_NONE;
+  s_plugin_last_request = 0;
+  s_plugin_request_in_flight = false;
   memset(s_slot_label, 0, sizeof(s_slot_label));
 
   // File-scope caches and counters (main.c / drawing.c).
@@ -7121,6 +7123,96 @@ void test_inbox_should_take_and_persist_window_titles(void) {
   TEST_ASSERT_EQUAL_STRING("PHONE BATTERY LEVEL", s_slot_label[SLOT_IDX_CENTER]);
 }
 
+void test_plugin_refresh_should_be_due_from_its_age_until_the_reading_goes_blank(void) {
+  time_t now = 1000000;
+  TEST_ASSERT_FALSE(plugin_refresh_due(now - PLUGIN_REFRESH_AGE_S + 1, now, 0));
+  TEST_ASSERT_TRUE(plugin_refresh_due(now - PLUGIN_REFRESH_AGE_S, now, 0));
+  TEST_ASSERT_TRUE(plugin_refresh_due(now - PLUGIN_STALE_AGE_S, now, 0));
+  TEST_ASSERT_FALSE(plugin_refresh_due(now - PLUGIN_STALE_AGE_S - 1, now, 0));
+  TEST_ASSERT_FALSE(plugin_refresh_due(0, now, 0));  // nothing heard to refresh
+  TEST_ASSERT_FALSE(plugin_refresh_due(now + 60, now, 0));
+  // Asked again only after the gap.
+  time_t old = now - PLUGIN_REFRESH_AGE_S;
+  TEST_ASSERT_FALSE(plugin_refresh_due(old, now, now - PLUGIN_REFRESH_GAP_S + 1));
+  TEST_ASSERT_TRUE(plugin_refresh_due(old, now, now - PLUGIN_REFRESH_GAP_S));
+}
+
+static void tick_at_minute(int minute) {
+  struct tm t = {0};
+  t.tm_min = minute;
+  tick_handler(&t, MINUTE_UNIT);
+}
+
+void test_a_shown_reading_near_its_end_should_ask_the_phone_twice_then_go_blank(void) {
+  s_complication_slots[0].source = DATA_SOURCE_PLUGIN_2;
+  snprintf(s_plugin[1].text, PLUGIN_TEXT_LEN, "%s", "18°C");
+  s_plugin[1].stamp = (int32_t)time(NULL);
+
+  mock_time_offset += PLUGIN_REFRESH_AGE_S - 60;
+  tick_at_minute(1);
+  TEST_ASSERT_EQUAL_INT(0, mock_outbox_sends);
+
+  mock_time_offset += 60;
+  tick_at_minute(2);
+  TEST_ASSERT_EQUAL_INT(1, mock_outbox_sends);
+  TEST_ASSERT_TRUE(mock_outbox_has(MESSAGE_KEY_PLUGIN_REQUEST, 1));
+  TEST_ASSERT_EQUAL_STRING("18°C", s_plugin[1].text);
+
+  mock_time_offset += PLUGIN_REFRESH_GAP_S - 60;
+  tick_at_minute(11);
+  TEST_ASSERT_EQUAL_INT(1, mock_outbox_sends);
+  mock_time_offset += 60;
+  tick_at_minute(12);
+  TEST_ASSERT_EQUAL_INT(2, mock_outbox_sends);
+
+  mock_time_offset += PLUGIN_STALE_AGE_S - PLUGIN_REFRESH_AGE_S - PLUGIN_REFRESH_GAP_S + 1;
+  tick_at_minute(17);
+  TEST_ASSERT_EQUAL_STRING("", s_plugin[1].text);
+  TEST_ASSERT_EQUAL_INT(2, mock_outbox_sends);
+}
+
+void test_a_reply_should_stop_the_refresh_requests(void) {
+  s_complication_slots[0].source = DATA_SOURCE_PLUGIN_1;
+  s_plugin[0].stamp = (int32_t)time(NULL);
+  mock_time_offset += PLUGIN_REFRESH_AGE_S;
+  tick_at_minute(1);
+  TEST_ASSERT_EQUAL_INT(1, mock_outbox_sends);
+
+  mock_dict_reset();
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_INDEX, 0);
+  mock_dict_add_cstring(MESSAGE_KEY_PLUGIN_TEXT, "18°C");
+  inbox_received_callback(NULL, NULL);
+  mock_time_offset += PLUGIN_REFRESH_GAP_S;
+  tick_at_minute(11);
+  TEST_ASSERT_EQUAL_INT(1, mock_outbox_sends);
+}
+
+void test_refresh_requests_should_skip_unshown_entries_and_a_missing_phone(void) {
+  s_plugin[0].stamp = (int32_t)time(NULL);
+  mock_time_offset += PLUGIN_REFRESH_AGE_S;
+  tick_at_minute(1);  // no window shows entry 1
+  TEST_ASSERT_EQUAL_INT(0, mock_outbox_sends);
+
+  s_complication_slots[0].source = DATA_SOURCE_PLUGIN_1;
+  s_connected = false;
+  tick_at_minute(2);
+  TEST_ASSERT_EQUAL_INT(0, mock_outbox_sends);
+}
+
+void test_a_settled_refresh_request_should_leave_the_weather_retries_alone(void) {
+  s_complication_slots[0].source = DATA_SOURCE_PLUGIN_1;
+  s_plugin[0].stamp = (int32_t)time(NULL);
+  mock_time_offset += PLUGIN_REFRESH_AGE_S;
+  tick_at_minute(1);
+  int arms = mock_timer_register_count;
+  outbox_failed_callback(NULL, APP_MSG_SEND_TIMEOUT, NULL);
+  TEST_ASSERT_EQUAL_INT(arms, mock_timer_register_count);
+
+  // The next failure is a weather request's again.
+  outbox_failed_callback(NULL, APP_MSG_SEND_TIMEOUT, NULL);
+  TEST_ASSERT_EQUAL_INT(arms + 1, mock_timer_register_count);
+}
+
 void test_plugin_window_should_take_its_title_from_the_slot_then_the_entry(void) {
   s_complication_slots[SLOT_IDX_BOTTOM_LEFT].source = DATA_SOURCE_PLUGIN_1;
   strcpy(s_plugin[0].label, "TEMP");
@@ -7452,6 +7544,11 @@ int main(void) {
   RUN_TEST(test_plugin_number_with_a_range_should_fill_within_it);
   RUN_TEST(test_plugin_reading_should_go_blank_two_hours_after_the_phone_last_sent_it);
   RUN_TEST(test_inbox_should_take_and_persist_window_titles);
+  RUN_TEST(test_plugin_refresh_should_be_due_from_its_age_until_the_reading_goes_blank);
+  RUN_TEST(test_a_shown_reading_near_its_end_should_ask_the_phone_twice_then_go_blank);
+  RUN_TEST(test_a_reply_should_stop_the_refresh_requests);
+  RUN_TEST(test_refresh_requests_should_skip_unshown_entries_and_a_missing_phone);
+  RUN_TEST(test_a_settled_refresh_request_should_leave_the_weather_retries_alone);
   RUN_TEST(test_plugin_window_should_take_its_title_from_the_slot_then_the_entry);
   RUN_TEST(test_window_title_should_be_cut_to_what_its_window_holds);
   RUN_TEST(test_plugin_window_should_draw_its_reading_fitted_or_no_data);

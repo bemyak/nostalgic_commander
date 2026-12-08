@@ -63,6 +63,7 @@ uint32_t MESSAGE_KEY_SLOT_3_LABEL = 157;
 uint32_t MESSAGE_KEY_SLOT_4_LABEL = 158;
 uint32_t MESSAGE_KEY_SLOT_5_LABEL = 159;
 uint32_t MESSAGE_KEY_SLOT_6_LABEL = 160;
+uint32_t MESSAGE_KEY_PLUGIN_REQUEST = 161;
 
 // Implementations
 void app_event_loop(void) {}
