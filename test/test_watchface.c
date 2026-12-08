@@ -7254,6 +7254,52 @@ void test_plugin_window_should_draw_its_reading_fitted_or_no_data(void) {
   TEST_ASSERT_TRUE(has_text_run("--"));
 }
 
+void test_plugin_window_should_accent_its_unit_like_the_built_in_windows(void) {
+  test_apply_theme();
+  s_complication_slots[SLOT_IDX_TOP_LEFT].source = DATA_SOURCE_PLUGIN_1;
+  s_plugin[0] = plugin_reading("");
+  s_plugin[0].has_value = true;
+  s_plugin[0].value = 1800;
+  strcpy(s_plugin[0].unit, "days");
+  render_canvas();
+  int number = text_run_index("18");
+  int unit = text_run_index("days");
+  TEST_ASSERT_TRUE(number >= 0 && unit >= 0);
+  TEST_ASSERT_TRUE(
+      gcolor_equal(mock_text_run_colors[number], get_source_color(DATA_SOURCE_PLUGIN_1)));
+  TEST_ASSERT_TRUE(gcolor_equal(mock_text_run_colors[unit], s_active_theme->mark));
+
+  // The whole unit, symbols included; the degree sign is two bytes but one
+  // cell.
+  s_plugin[0] = plugin_reading("5°C");
+  strcpy(s_plugin[0].unit, "°C");
+  render_canvas();
+  number = text_run_index("5");
+  unit = text_run_index("°C");
+  TEST_ASSERT_TRUE(number >= 0 && unit >= 0);
+  TEST_ASSERT_EQUAL_INT(mock_text_run_boxes[number].origin.x + VGA16_CHAR_W,
+                        mock_text_run_boxes[unit].origin.x);
+  TEST_ASSERT_TRUE(gcolor_equal(mock_text_run_colors[unit], s_active_theme->mark));
+  s_plugin[0] = plugin_reading("12km/h");
+  strcpy(s_plugin[0].unit, "km/h");
+  render_canvas();
+  unit = text_run_index("km/h");
+  TEST_ASSERT_TRUE(unit >= 0);
+  TEST_ASSERT_TRUE(gcolor_equal(mock_text_run_colors[unit], s_active_theme->mark));
+
+  // A symbol unit, and text that doesn't end with the unit, stay plain.
+  s_plugin[0] = plugin_reading("");
+  s_plugin[0].has_value = true;
+  s_plugin[0].value = 8700;
+  strcpy(s_plugin[0].unit, "%");
+  render_canvas();
+  TEST_ASSERT_TRUE(has_text_run("87%"));
+  s_plugin[0] = plugin_reading("Partly cloudy");
+  strcpy(s_plugin[0].unit, "C");
+  render_canvas();
+  TEST_ASSERT_TRUE(has_text_run("Partly clou"));
+}
+
 // Bar fills of the primary text colour: x is set to the first one's left edge.
 static int plugin_bar_fills(int* x) {
   int bars = 0;
@@ -7552,6 +7598,7 @@ int main(void) {
   RUN_TEST(test_plugin_window_should_take_its_title_from_the_slot_then_the_entry);
   RUN_TEST(test_window_title_should_be_cut_to_what_its_window_holds);
   RUN_TEST(test_plugin_window_should_draw_its_reading_fitted_or_no_data);
+  RUN_TEST(test_plugin_window_should_accent_its_unit_like_the_built_in_windows);
   RUN_TEST(test_plugin_window_should_draw_a_bar_only_where_it_has_room);
   RUN_TEST(test_plugin_entry_change_should_pass_the_redraw_gate);
   RUN_TEST(test_inbox_should_land_every_field_of_a_full_weather_payload);

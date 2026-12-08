@@ -360,6 +360,25 @@ void draw_battery_bar_complication(GContext* ctx, GRect box_rect, ComplicationDa
 
 #define PLUGIN_BAR_MIN_CELLS 8
 
+// The span of a reading's own unit that takes the shortkey accent: the whole
+// unit, where the text ends with it ("18days", "5°C", "12km/h"). A unit without
+// a letter ("%") stays plain, as on the built-in windows.
+static bool plugin_unit_span(const char* text, const char* unit, int* at, int* len) {
+  int text_len = strlen(text);
+  int unit_len = strlen(unit);
+  if (unit_len == 0 || unit_len > text_len || strcmp(text + text_len - unit_len, unit) != 0) {
+    return false;
+  }
+  for (const char* c = unit; *c; c++) {
+    if ((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z')) {
+      *at = text_len - unit_len;
+      *len = unit_len;
+      return true;
+    }
+  }
+  return false;
+}
+
 // Text from a plugin, fitted to this window's width and centred by glyph
 // cells (a degree sign is two bytes but one cell). A reading with a range
 // draws as a bar where there is room for one beside the text.
@@ -376,7 +395,16 @@ void draw_plugin_complication(GContext* ctx, GRect box_rect, ComplicationDataSou
     return;
   }
   GRect row = value_row_rect(box_rect, box_rect.origin.x, box_rect.size.w, text_cells);
-  draw_run(ctx, row, 0, buf, strlen(buf), get_source_color(source));
+  GColor base = get_source_color(source);
+  int at = 0, len = 0;
+  if (plugin_unit_span(buf, s_plugin[source - DATA_SOURCE_PLUGIN_1].unit, &at, &len)) {
+    char lead[PLUGIN_TEXT_LEN];
+    snprintf(lead, sizeof(lead), "%.*s", at, buf);
+    draw_run(ctx, row, 0, buf, at, base);
+    draw_run(ctx, row, utf8_cells(lead), buf + at, len, s_active_theme->mark);
+    return;
+  }
+  draw_run(ctx, row, 0, buf, strlen(buf), base);
 }
 
 void draw_short_date_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source) {
