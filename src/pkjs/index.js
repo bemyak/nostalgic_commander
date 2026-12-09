@@ -14,7 +14,10 @@ function customFn(minified) {
   var clayConfig = this;
   var style = document.createElement('style');
   style.textContent = clayConfig.meta.userData.css;
-  document.head.appendChild(style);
+  // Last in the document, after Clay's own styles: on Android the Pebble app
+  // can add a <head> of its own before the page's, and document.head is then
+  // that one, so a sheet appended there loses to Clay's.
+  document.body.appendChild(style);
   clayConfig.on(clayConfig.EVENTS.AFTER_BUILD, function() {
     var theme = clayConfig.getItemByMessageKey('SETTINGS_THEME');
     function syncTheme() { document.body.dataset.theme = theme.get(); }
