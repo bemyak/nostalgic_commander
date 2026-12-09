@@ -32,7 +32,7 @@ jobs:
     env:
       # Pinned, not 'latest': the SDK version is part of the cache key below,
       # so bumping it here busts stale caches on its own.
-      PEBBLE_SDK_VERSION: '4.17'
+      PEBBLE_SDK_VERSION: '4.44'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
