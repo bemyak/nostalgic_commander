@@ -36,15 +36,23 @@ var OPTION_LABELS = {
   36: 'Solar hour angle',
   37: 'Solar elevation',
   38: 'Solar hour angle & elevation',
+  39: 'Pebble complication 1',
+  40: 'Pebble complication 2',
+  41: 'Pebble complication 3',
+  42: 'Pebble complication 4',
+  43: 'Pebble complication 5',
 };
 
-var TOP_VALUES =
-    ['20', '0', '32', '22', '21', '1', '2', '6', '10', '5', '30', '34', '35', '18', '38'];
-var CENTER_VALUES = ['23', '27', '24', '25'];
+var PLUGIN_VALUES = ['39', '40', '41', '42', '43'];
+
+var TOP_VALUES = [
+  '20', '0', '32', '22', '21', '1', '2', '6', '10', '5', '30', '34', '35', '18', '38'
+].concat(PLUGIN_VALUES);
+var CENTER_VALUES = ['23', '27', '24', '25'].concat(PLUGIN_VALUES);
 var BOTTOM_VALUES = [
   '20', '0', '9', '31', '22', '21', '1', '2', '6', '10', '3', '28', '34', '26', '16', '17', '33',
   '36', '37'
-];
+].concat(PLUGIN_VALUES);
 // The narrow bottom slots have no unit-bearing caption stub; wind's units ride
 // its label there.
 var BOTTOM_LABEL_OVERRIDES = {34: 'Wind (m/s or mph)'};
@@ -108,6 +116,20 @@ function labeledOptions(pairs) {
 
 function slotSelect(messageKey, label, defaultValue, values, overrides) {
   return select(messageKey, label, defaultValue, optionsFor(values, overrides));
+}
+
+// Shown by index.js's customFn only while the slot holds a Pebble complication.
+function slotTitle(messageKey) {
+  return {
+    type: 'input',
+    messageKey: messageKey,
+    label: 'Title',
+    defaultValue: '',
+    description:
+        'Empty uses the reading\'s name. The bottom windows show 6 characters, the top 9 ' +
+        'and the middle 21.',
+    attributes: {maxlength: 21},
+  };
 }
 
 module.exports = [
@@ -196,11 +218,17 @@ module.exports = [
               defaultValue : 'Layout',
             },
             slotSelect('SLOT_1', 'Top left ↖', '5', TOP_VALUES),
+            slotTitle('SLOT_1_LABEL'),
             slotSelect('SLOT_2', 'Top right ↗', '2', TOP_VALUES),
+            slotTitle('SLOT_2_LABEL'),
             slotSelect('SLOT_6', 'Middle ■', '23', CENTER_VALUES),
+            slotTitle('SLOT_6_LABEL'),
             slotSelect('SLOT_3', 'Bottom left ↙', '1', BOTTOM_VALUES, BOTTOM_LABEL_OVERRIDES),
+            slotTitle('SLOT_3_LABEL'),
             slotSelect('SLOT_4', 'Bottom middle ↓', '6', BOTTOM_VALUES, BOTTOM_LABEL_OVERRIDES),
+            slotTitle('SLOT_4_LABEL'),
             slotSelect('SLOT_5', 'Bottom right ↘', '9', BOTTOM_VALUES, BOTTOM_LABEL_OVERRIDES),
+            slotTitle('SLOT_5_LABEL'),
           ],
   },
   // No messageKey, like test-sound; index.js's customFn submits the form.

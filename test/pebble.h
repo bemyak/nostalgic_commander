@@ -260,6 +260,22 @@ extern uint32_t MESSAGE_KEY_WEATHER_WIND_DIRECTION;
 extern uint32_t MESSAGE_KEY_WEATHER_WIND_SPEED;
 extern uint32_t MESSAGE_KEY_WEATHER_REQUEST;
 extern uint32_t MESSAGE_KEY_WEATHER_WANT_AQI;
+extern uint32_t MESSAGE_KEY_PLUGIN_INDEX;
+extern uint32_t MESSAGE_KEY_PLUGIN_PROPERTY;
+extern uint32_t MESSAGE_KEY_PLUGIN_TEXT;
+extern uint32_t MESSAGE_KEY_PLUGIN_STATE;
+extern uint32_t MESSAGE_KEY_PLUGIN_VALUE;
+extern uint32_t MESSAGE_KEY_PLUGIN_MIN;
+extern uint32_t MESSAGE_KEY_PLUGIN_MAX;
+extern uint32_t MESSAGE_KEY_PLUGIN_UNIT;
+extern uint32_t MESSAGE_KEY_PLUGIN_TIME;
+extern uint32_t MESSAGE_KEY_PLUGIN_REQUEST;
+extern uint32_t MESSAGE_KEY_SLOT_1_LABEL;
+extern uint32_t MESSAGE_KEY_SLOT_2_LABEL;
+extern uint32_t MESSAGE_KEY_SLOT_3_LABEL;
+extern uint32_t MESSAGE_KEY_SLOT_4_LABEL;
+extern uint32_t MESSAGE_KEY_SLOT_5_LABEL;
+extern uint32_t MESSAGE_KEY_SLOT_6_LABEL;
 extern uint32_t MESSAGE_KEY_SETTINGS_CRT_ABERRATION;
 extern uint32_t MESSAGE_KEY_SETTINGS_CRT_CURVATURE;
 extern uint32_t MESSAGE_KEY_SETTINGS_CRT_DEGAUSS;
@@ -339,7 +355,7 @@ typedef void (*LayerUpdateProc)(struct Layer* layer, GContext* ctx);
 
 typedef enum { DICT_OK = 0, DICT_NOT_ENOUGH_STORAGE, DICT_INVALID_ARGS } DictionaryResult;
 
-typedef enum { S_SUCCESS = 0, E_ERROR = -1 } StatusCode;
+typedef enum { S_SUCCESS = 0, E_ERROR = -1, E_DOES_NOT_EXIST = -9 } StatusCode;
 typedef int32_t status_t;
 
 // --- Function Prototypes ---
@@ -405,6 +421,11 @@ bool persist_exists(const uint32_t key);
 int32_t persist_read_int(const uint32_t key);
 status_t persist_write_int(const uint32_t key, const int32_t value);
 status_t persist_delete(const uint32_t key);
+int persist_write_string(const uint32_t key, const char* cstring);
+int persist_read_string(const uint32_t key, char* buffer, const size_t buffer_size);
+int persist_write_data(const uint32_t key, const void* data, const size_t size);
+int persist_read_data(const uint32_t key, void* buffer, const size_t buffer_size);
+int persist_get_size(const uint32_t key);
 // Test helpers/knobs below are not part of the real SDK
 void mock_persist_reset(void);
 void mock_reset(void);

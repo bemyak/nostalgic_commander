@@ -33,6 +33,13 @@ typedef enum {
   DATA_SOURCE_SOLAR_ELEVATION = 37,
   DATA_SOURCE_SOLAR_POSITION = 38,
   DATA_SOURCE_WEEK_NUMBER = 33,
+  // The user's Pebble complications (Pebble app: Settings, Plugins,
+  // Complications), entry 1 to 5 of that list.
+  DATA_SOURCE_PLUGIN_1 = 39,
+  DATA_SOURCE_PLUGIN_2 = 40,
+  DATA_SOURCE_PLUGIN_3 = 41,
+  DATA_SOURCE_PLUGIN_4 = 42,
+  DATA_SOURCE_PLUGIN_5 = 43,
   // Retired ids: 8 (DAY_NAME), 11 (SUNRISE), 12 (SUNSET), 13 (HIGH_TEMP),
   // 14 (LOW_TEMP), 15 (HIGH_LOW_TEMP), 19 (UTC_OFFSET), 29 (SUN_TIMES).
   DATA_SOURCE_EMPTY = 20
@@ -185,6 +192,38 @@ typedef struct {
 } ComplicationSlot;
 
 extern ComplicationSlot s_complication_slots[NUM_SLOTS];
+
+// --- Pebble complications ---
+// One entry of the user's list as the phone last sent it: the plugin's shapes
+// the face can show, in the font's glyphs and whole hundredths. The watch
+// picks one to show (complication.c's fmt_plugin). A window's title
+// (s_slot_label) overrides the entry's label.
+#define PLUGIN_COUNT 5
+// 22 cells (a centre window), two bytes for a degree sign.
+#define PLUGIN_TEXT_LEN 48
+#define PLUGIN_UNIT_LEN 8
+#define PLUGIN_LABEL_LEN 8
+// The centre window's title width in cells, and a NUL.
+#define SLOT_LABEL_LEN 24
+#define PLUGIN_STATE_NONE -1
+typedef struct {
+  char text[PLUGIN_TEXT_LEN];
+  char unit[PLUGIN_UNIT_LEN];
+  char label[PLUGIN_LABEL_LEN];  // from the property's name
+  int32_t value;                 // hundredths, valid with has_value
+  int32_t min;                   // hundredths, valid with has_range
+  int32_t max;
+  int32_t time;   // epoch seconds, 0 for none
+  int32_t stamp;  // when the watch last heard it, 0 for never
+  int8_t state;   // PLUGIN_STATE_NONE, 0 or 1
+  bool has_value;
+  bool has_range;
+} PluginReading;
+extern PluginReading s_plugin[PLUGIN_COUNT];
+extern char s_slot_label[NUM_SLOTS][SLOT_LABEL_LEN];
+
+// Which list entry (0-based) a source shows; -1 for every other source.
+int plugin_index(ComplicationDataSource source);
 
 // The single arrow for a wind blowing FROM `deg` (meteo bearing); the face
 // points the way the wind goes. "--" on any negative bearing.

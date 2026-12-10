@@ -266,6 +266,42 @@ static void fmt_week_number(char* buf, int len, int* percent) {
   snprintf(buf, len, "W%02d", s_week_number);
 }
 
+// Where the number sits in its range, 0-100, or -1 without one.
+static int plugin_fill(const PluginReading* reading) {
+  if (reading->state != PLUGIN_STATE_NONE || !reading->has_range) return -1;
+  int64_t fill = ((int64_t)reading->value - reading->min) * 100 / (reading->max - reading->min);
+  return fill < 0 ? 0 : fill > 100 ? 100 : (int)fill;
+}
+
+static void fmt_plugin(int n, char* buf, int len, int* percent) {
+  const PluginReading* reading = &s_plugin[n];
+  if (percent) *percent = plugin_fill(reading);
+  if (reading->state != PLUGIN_STATE_NONE) {
+    snprintf(buf, len, "%s", reading->state ? "[x]" : "[ ]");
+  } else if (reading->text[0]) {
+    snprintf(buf, len, "%s", reading->text);
+  } else if (reading->has_value) {
+    int32_t v = reading->value;
+    snprintf(buf, len, "%ld%s", (long)((v < 0 ? v - 50 : v + 50) / 100), reading->unit);
+  } else if (reading->time > 0) {
+    time_t at = reading->time;
+    strftime(buf, len, clock_is_24h_style() ? "%H:%M" : "%I:%M", localtime(&at));
+    if (!clock_is_24h_style() && buf[0] == '0') memmove(buf, buf + 1, strlen(buf));
+  } else {
+    snprintf(buf, len, "--");
+  }
+}
+
+#define FMT_PLUGIN(n)                                            \
+  static void fmt_plugin_##n(char* buf, int len, int* percent) { \
+    fmt_plugin(n - 1, buf, len, percent);                        \
+  }
+FMT_PLUGIN(1)
+FMT_PLUGIN(2)
+FMT_PLUGIN(3)
+FMT_PLUGIN(4)
+FMT_PLUGIN(5)
+
 // The registry, rows ordered by enum value (retired ids are documented in
 // data.h's enum). A NULL format means "read through the `backs` source":
 // the two progress bars mirror their plain counterpart's reading so the
@@ -479,6 +515,37 @@ static const ComplicationSpec s_complication_specs[] = {
      .backs = DATA_SOURCE_SOLAR_POSITION,
      .draw = draw_solar_complication,
      .needs_weather = true},
+    // Titled per window by get_slot_label, not by the spec.
+    {.source = DATA_SOURCE_PLUGIN_1,
+     .health_metric = HEALTH_METRIC_NONE,
+     .label = "",
+     .format = fmt_plugin_1,
+     .backs = DATA_SOURCE_PLUGIN_1,
+     .draw = draw_plugin_complication},
+    {.source = DATA_SOURCE_PLUGIN_2,
+     .health_metric = HEALTH_METRIC_NONE,
+     .label = "",
+     .format = fmt_plugin_2,
+     .backs = DATA_SOURCE_PLUGIN_2,
+     .draw = draw_plugin_complication},
+    {.source = DATA_SOURCE_PLUGIN_3,
+     .health_metric = HEALTH_METRIC_NONE,
+     .label = "",
+     .format = fmt_plugin_3,
+     .backs = DATA_SOURCE_PLUGIN_3,
+     .draw = draw_plugin_complication},
+    {.source = DATA_SOURCE_PLUGIN_4,
+     .health_metric = HEALTH_METRIC_NONE,
+     .label = "",
+     .format = fmt_plugin_4,
+     .backs = DATA_SOURCE_PLUGIN_4,
+     .draw = draw_plugin_complication},
+    {.source = DATA_SOURCE_PLUGIN_5,
+     .health_metric = HEALTH_METRIC_NONE,
+     .label = "",
+     .format = fmt_plugin_5,
+     .backs = DATA_SOURCE_PLUGIN_5,
+     .draw = draw_plugin_complication},
 };
 
 const ComplicationSpec* complication_spec(ComplicationDataSource source) {
@@ -491,6 +558,13 @@ const ComplicationSpec* complication_spec(ComplicationDataSource source) {
 const char* get_source_label(ComplicationDataSource source) {
   const ComplicationSpec* spec = complication_spec(source);
   return spec ? spec->label : "";
+}
+
+const char* get_slot_label(int slot) {
+  ComplicationDataSource source = s_complication_slots[slot].source;
+  int n = plugin_index(source);
+  if (n < 0) return get_source_label(source);
+  return s_slot_label[slot][0] ? s_slot_label[slot] : s_plugin[n].label;
 }
 
 void get_source_data(ComplicationDataSource source, char* val_buf, int val_len, int* percent) {

@@ -1,6 +1,7 @@
 var Clay = require('@rebble/clay');
 var clayConfig = require('./config.js');
 var weather = require('./weather.js');
+var plugins = require('./plugins.js');
 var skin = require('./skin.js');
 var vgaFont = require('./vga_font.json');
 
@@ -13,13 +14,31 @@ function customFn(minified) {
   var clayConfig = this;
   var style = document.createElement('style');
   style.textContent = clayConfig.meta.userData.css;
-  document.head.appendChild(style);
+  // Last in the document, after Clay's own styles: on Android the Pebble app
+  // can add a <head> of its own before the page's, and document.head is then
+  // that one, so a sheet appended there loses to Clay's.
+  document.body.appendChild(style);
   clayConfig.on(clayConfig.EVENTS.AFTER_BUILD, function() {
     var theme = clayConfig.getItemByMessageKey('SETTINGS_THEME');
     function syncTheme() { document.body.dataset.theme = theme.get(); }
     theme.on('change', syncTheme);
     syncTheme();
     clayConfig.getItemByMessageKey('CHIME_TEST').hide();
+    // A window's title field only matters for a Pebble complication (39-43).
+    ['1', '2', '3', '4', '5', '6'].forEach(function(n) {
+      var slot = clayConfig.getItemByMessageKey('SLOT_' + n);
+      var title = clayConfig.getItemByMessageKey('SLOT_' + n + '_LABEL');
+      function syncTitle() {
+        var source = Number(slot.get());
+        if (source >= 39 && source <= 43) {
+          title.show();
+        } else {
+          title.hide();
+        }
+      }
+      slot.on('change', syncTitle);
+      syncTitle();
+    });
     var degauss = clayConfig.getItemByMessageKey('SETTINGS_CRT_DEGAUSS');
     var degaussVolume = clayConfig.getItemByMessageKey('SETTINGS_DEGAUSS_VOLUME');
     function syncDegaussVolume() {
@@ -255,6 +274,8 @@ if ('SETTINGS_HOURLY_CHIME' in storedSettings && !wasOn('SETTINGS_HOURLY_CHIME')
 Pebble.addEventListener('webviewclosed', function(e) {
   if (!e || !e.response) return;
   clay.setSettings('CHIME_TEST', 0);
+  // The windows may show other list entries now.
+  subscribePluginEntries();
 });
 
 // A failed fetch is otherwise not retried until the next :00/:30 tick, which
@@ -327,8 +348,95 @@ function readClaySettings() {
   }
 }
 
+// Pebble complications: one subscription to the user's list, and one per
+// entry a window shows. Each update goes to the watch unless it is what the
+// watch already has. A plugin may stay quiet while its reading holds, so the
+// held readings are resent on a cadence that keeps them inside the watch's
+// PLUGIN_STALE_AGE_S. A sleeping phone can hold that cadence back, so the
+// watch also asks (PLUGIN_REQUEST); a fresh subscription asks every plugin at
+// once, and everything it gets goes to the watch, unchanged or not.
+var PLUGIN_SEND_MAX_RETRIES = 2;
+var PLUGIN_SEND_RETRY_DELAY_MS = 2 * 1000;
+var PLUGIN_RESEND_MS = 30 * 60 * 1000;
+var pluginEntries = [];
+var pluginSubscriptions = [];
+var pluginSent = [];
+var pluginHeld = [];
+
+function sendPluginEntry(message, attempt) {
+  var n = message.PLUGIN_INDEX;
+  var sent = JSON.stringify(message);
+  pluginHeld[n] = message;
+  if (!attempt && pluginSent[n] === sent) return;
+  pluginSent[n] = sent;
+  Pebble.sendAppMessage(
+      message, function() {},
+      function(e) {
+        if (pluginSent[n] !== sent) return;  // a newer reading is on its way
+        if ((attempt || 0) < PLUGIN_SEND_MAX_RETRIES) {
+          setTimeout(function() {
+            if (pluginSent[n] === sent) sendPluginEntry(message, (attempt || 0) + 1);
+          }, PLUGIN_SEND_RETRY_DELAY_MS);
+          return;
+        }
+        pluginSent[n] = undefined;
+        console.log('Error sending Pebble complication ' + (n + 1) + ': ' + JSON.stringify(e));
+      });
+}
+
+function resendPluginEntries() {
+  pluginHeld.forEach(function(message, n) {
+    if (!message) return;
+    pluginSent[n] = undefined;
+    sendPluginEntry(message);
+  });
+}
+
+function subscribePluginEntries() {
+  pluginSubscriptions.forEach(function(subscription) { subscription.unsubscribe(); });
+  pluginSubscriptions = [];
+  pluginHeld = [];
+  plugins.wantedEntries(readClaySettings()).forEach(function(n) {
+    var entry = pluginEntries[n];
+    if (!entry) {
+      sendPluginEntry(plugins.entryMessage(n));
+      return;
+    }
+    pluginSubscriptions.push(Pebble.subscribeToSource({
+      category: entry.category,
+      item: entry.item,
+      properties: [entry.property],
+      onData: function(envelope) {
+        var instance = envelope.instances[entry.index];
+        sendPluginEntry(plugins.entryMessage(
+            n, entry.property, instance && instance.properties[entry.property]));
+      },
+      onError: function(err) {
+        console.log('Pebble complication ' + (n + 1) + ': ' + err.code);
+        // Other errors pass; the subscription carries on with the last reading.
+        if (err.code === 'PERMISSION_DENIED' || err.code === 'PLUGIN_UNAVAILABLE') {
+          sendPluginEntry(plugins.entryMessage(n, entry.property));
+        }
+      },
+    }));
+  });
+}
+
 Pebble.addEventListener('ready', function() {
   console.log('PebbleKit JS ready!');
+  // Phone apps without plugins have no Pebble complications to offer.
+  if (Pebble.subscribeToSource) {
+    Pebble.subscribeToSource({
+      category: 'preferences',
+      item: 'complications',
+      onData: function(envelope) {
+        pluginEntries = plugins.entriesFrom(envelope);
+        subscribePluginEntries();
+      },
+      onError: function(err) { console.log('Pebble complications list: ' + err.code); },
+    });
+    setInterval(resendPluginEntries, PLUGIN_RESEND_MS);
+  }
   // Don't fetch proactively. The watch requests on launch when its own cache
   // is stale and a weather slot exists, retries a dropped request on its side,
   // and the appmessage listener always answers — the watch holds the
@@ -337,6 +445,13 @@ Pebble.addEventListener('ready', function() {
 });
 
 Pebble.addEventListener('appmessage', function(e) {
+  if (e && e.payload && e.payload.PLUGIN_REQUEST !== undefined) {
+    if (Pebble.subscribeToSource) {
+      pluginSent = [];
+      subscribePluginEntries();
+    }
+    return;
+  }
   // The watch asks on launch when its persisted cache is stale, and on a
   // fixed :00/:30 cadence regardless of cache age — always fetch.
   console.log('AppMessage received!');

@@ -82,6 +82,11 @@ static void reset_all_state(void) {
   s_short_date_display[0] = '\0';
   s_quick_view_active = false;
   set_slots(kSlotsBoot);
+  memset(s_plugin, 0, sizeof(s_plugin));
+  for (int n = 0; n < PLUGIN_COUNT; n++) s_plugin[n].state = PLUGIN_STATE_NONE;
+  s_plugin_last_request = 0;
+  s_plugin_request_in_flight = false;
+  memset(s_slot_label, 0, sizeof(s_slot_label));
 
   // File-scope caches and counters (main.c / drawing.c).
   s_weather_request_retries = 0;
@@ -781,7 +786,7 @@ void test_registry_rows_should_be_unique_and_resolve(void) {
   // resolves to a row with a real formatter. EMPTY is the one source allowed
   // to format nothing at all.
   const int count = (int)(sizeof(s_complication_specs) / sizeof(s_complication_specs[0]));
-  TEST_ASSERT_EQUAL_INT(31, count);  // one row per live enum value
+  TEST_ASSERT_EQUAL_INT(36, count);  // one row per live enum value
   for (int i = 0; i < count; i++) {
     const ComplicationSpec* row = &s_complication_specs[i];
     TEST_ASSERT_NOT_NULL(row->label);
@@ -4814,11 +4819,11 @@ void test_empty_and_unknown_sources_should_draw_nothing(void) {
   char buf[16];
   get_source_data(DATA_SOURCE_EMPTY, buf, sizeof(buf), NULL);
   TEST_ASSERT_EQUAL_STRING("", buf);
-  get_source_data((ComplicationDataSource)42, buf, sizeof(buf), NULL);
+  get_source_data((ComplicationDataSource)99, buf, sizeof(buf), NULL);
   TEST_ASSERT_EQUAL_STRING("", buf);
 
   TEST_ASSERT_NULL(complication_spec(DATA_SOURCE_EMPTY)->draw);
-  TEST_ASSERT_NULL(complication_spec((ComplicationDataSource)42));
+  TEST_ASSERT_NULL(complication_spec((ComplicationDataSource)99));
 
   // Canvas level: a vacated bottom-left draws neither frame title nor value —
   // no text run may land inside its rect.
@@ -6900,6 +6905,453 @@ void test_retry_timer_should_fire_by_handle_and_leave_nothing_to_cancel(void) {
   TEST_ASSERT_EQUAL_INT(cancels, mock_timer_cancel_count);
 }
 
+// --- Pebble complications ---
+
+void test_fit_to_cells_should_fill_the_window(void) {
+  char buf[32];
+  strcpy(buf, "Partly cloudy");
+  fit_to_cells(buf, 11);
+  TEST_ASSERT_EQUAL_STRING("Partly clou", buf);
+  strcpy(buf, "Partly cloudy");
+  fit_to_cells(buf, 22);
+  TEST_ASSERT_EQUAL_STRING("Partly cloudy", buf);
+  // A cut that lands after a space doesn't keep it.
+  strcpy(buf, "Partly cloudy");
+  fit_to_cells(buf, 7);
+  TEST_ASSERT_EQUAL_STRING("Partly", buf);
+  strcpy(buf, "Thunderstorms");
+  fit_to_cells(buf, 7);
+  TEST_ASSERT_EQUAL_STRING("Thunder", buf);
+}
+
+void test_fit_to_cells_should_count_a_degree_sign_as_one_cell(void) {
+  char buf[32];
+  strcpy(buf, "18°C");  // 5 bytes, 4 cells
+  fit_to_cells(buf, 4);
+  TEST_ASSERT_EQUAL_STRING("18°C", buf);
+  strcpy(buf, "-18°C");
+  fit_to_cells(buf, 4);
+  TEST_ASSERT_EQUAL_STRING("-18°", buf);
+}
+
+// A reading as the watch holds it, for the drawing and formatting tests.
+static PluginReading plugin_reading(const char* text) {
+  PluginReading reading = {.state = PLUGIN_STATE_NONE, .stamp = 1};
+  snprintf(reading.text, sizeof(reading.text), "%s", text);
+  return reading;
+}
+
+static const char* plugin_shown(int* percent) {
+  static char buf[PLUGIN_TEXT_LEN];
+  get_source_data(DATA_SOURCE_PLUGIN_1, buf, sizeof(buf), percent);
+  return buf;
+}
+
+void test_inbox_should_take_and_persist_a_plugin_entry(void) {
+  mock_persist_reset();
+  mock_dict_reset();
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_INDEX, 1);
+  mock_dict_add_cstring(MESSAGE_KEY_PLUGIN_PROPERTY, "battery_level");
+  mock_dict_add_cstring(MESSAGE_KEY_PLUGIN_TEXT, "87%");
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_VALUE, 8700);
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_MIN, 0);
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_MAX, 10000);
+  mock_dict_add_cstring(MESSAGE_KEY_PLUGIN_UNIT, "%");
+  inbox_received_callback(NULL, NULL);
+  TEST_ASSERT_EQUAL_STRING("87%", s_plugin[1].text);
+  TEST_ASSERT_EQUAL_STRING("%", s_plugin[1].unit);
+  TEST_ASSERT_EQUAL_STRING("BATT", s_plugin[1].label);
+  TEST_ASSERT_TRUE(s_plugin[1].has_value && s_plugin[1].has_range);
+  TEST_ASSERT_EQUAL_INT(8700, s_plugin[1].value);
+  TEST_ASSERT_EQUAL_INT(PLUGIN_STATE_NONE, s_plugin[1].state);
+  TEST_ASSERT_EQUAL_STRING("", s_plugin[0].label);
+
+  // An index outside the list is dropped.
+  mock_dict_reset();
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_INDEX, PLUGIN_COUNT);
+  mock_dict_add_cstring(MESSAGE_KEY_PLUGIN_TEXT, "nope");
+  inbox_received_callback(NULL, NULL);
+  for (int n = 0; n < PLUGIN_COUNT; n++) TEST_ASSERT_NOT_EQUAL(0, strcmp("nope", s_plugin[n].text));
+
+  // A restart brings the last reading back.
+  memset(s_plugin, 0, sizeof(s_plugin));
+  load_settings();
+  TEST_ASSERT_EQUAL_STRING("87%", s_plugin[1].text);
+  TEST_ASSERT_EQUAL_STRING("BATT", s_plugin[1].label);
+  TEST_ASSERT_TRUE(s_plugin[1].has_range);
+
+  // A record of another size is from another layout.
+  persist_write_data(PERSIST_KEY_PLUGIN_1, "87%", 4);
+  s_plugin[0] = plugin_reading("");
+  load_settings();
+  TEST_ASSERT_EQUAL_STRING("", s_plugin[0].text);
+}
+
+void test_inbox_plugin_entry_should_replace_the_whole_reading(void) {
+  mock_dict_reset();
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_INDEX, 0);
+  mock_dict_add_cstring(MESSAGE_KEY_PLUGIN_TEXT, "Wi-Fi");
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_STATE, 1);
+  inbox_received_callback(NULL, NULL);
+  TEST_ASSERT_EQUAL_INT(1, s_plugin[0].state);
+
+  // A shape left out is one the plugin no longer has.
+  mock_dict_reset();
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_INDEX, 0);
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_VALUE, 500);
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_MIN, 0);
+  inbox_received_callback(NULL, NULL);
+  TEST_ASSERT_EQUAL_INT(PLUGIN_STATE_NONE, s_plugin[0].state);
+  TEST_ASSERT_EQUAL_STRING("", s_plugin[0].text);
+  TEST_ASSERT_TRUE(s_plugin[0].has_value);
+  TEST_ASSERT_FALSE(s_plugin[0].has_range);  // a minimum alone is no range
+}
+
+void test_plugin_label_should_be_the_property_s_first_word_in_four_capitals(void) {
+  char label[PLUGIN_LABEL_LEN];
+  plugin_label_from("temperature", label, sizeof(label));
+  TEST_ASSERT_EQUAL_STRING("TEMP", label);
+  plugin_label_from("battery_level", label, sizeof(label));
+  TEST_ASSERT_EQUAL_STRING("BATT", label);
+  plugin_label_from("uv_index", label, sizeof(label));
+  TEST_ASSERT_EQUAL_STRING("UV", label);
+  plugin_label_from("starts_at", label, sizeof(label));
+  TEST_ASSERT_EQUAL_STRING("STAR", label);
+  plugin_label_from("", label, sizeof(label));
+  TEST_ASSERT_EQUAL_STRING("", label);
+}
+
+void test_plugin_reading_should_show_a_checkbox_then_text_number_and_time(void) {
+  int percent = 0;
+  s_plugin[0] = plugin_reading("Wi-Fi");
+  s_plugin[0].state = 1;
+  TEST_ASSERT_EQUAL_STRING("[x]", plugin_shown(&percent));
+  TEST_ASSERT_EQUAL_INT(-1, percent);
+  s_plugin[0].state = 0;
+  TEST_ASSERT_EQUAL_STRING("[ ]", plugin_shown(&percent));
+
+  // The plugin's own text beats the number it rides with.
+  s_plugin[0] = plugin_reading("18°C");
+  s_plugin[0].has_value = true;
+  s_plugin[0].value = 1800;
+  TEST_ASSERT_EQUAL_STRING("18°C", plugin_shown(&percent));
+
+  s_plugin[0] = plugin_reading("");
+  s_plugin[0].has_value = true;
+  s_plugin[0].value = 6460;
+  strcpy(s_plugin[0].unit, "%");
+  TEST_ASSERT_EQUAL_STRING("65%", plugin_shown(&percent));
+  s_plugin[0].value = -250;
+  s_plugin[0].unit[0] = '\0';
+  TEST_ASSERT_EQUAL_STRING("-3", plugin_shown(&percent));
+
+  // A time follows the watch's clock style.
+  struct tm at = {
+      .tm_year = 126, .tm_mon = 11, .tm_mday = 4, .tm_hour = 9, .tm_min = 5, .tm_isdst = -1};
+  s_plugin[0] = plugin_reading("");
+  s_plugin[0].time = (int32_t)mktime(&at);
+  mock_clock_24h = true;
+  TEST_ASSERT_EQUAL_STRING("09:05", plugin_shown(&percent));
+  mock_clock_24h = false;
+  TEST_ASSERT_EQUAL_STRING("9:05", plugin_shown(&percent));
+
+  s_plugin[0] = plugin_reading("");
+  TEST_ASSERT_EQUAL_STRING("--", plugin_shown(&percent));
+}
+
+void test_plugin_number_with_a_range_should_fill_within_it(void) {
+  int percent = 0;
+  s_plugin[0] = plugin_reading("5");
+  s_plugin[0].has_value = s_plugin[0].has_range = true;
+  s_plugin[0].min = 0;
+  s_plugin[0].max = 1100;
+  s_plugin[0].value = 500;
+  plugin_shown(&percent);
+  TEST_ASSERT_EQUAL_INT(45, percent);
+  s_plugin[0].value = 1400;
+  plugin_shown(&percent);
+  TEST_ASSERT_EQUAL_INT(100, percent);
+  s_plugin[0].value = -200;
+  plugin_shown(&percent);
+  TEST_ASSERT_EQUAL_INT(0, percent);
+  s_plugin[0].has_range = false;
+  plugin_shown(&percent);
+  TEST_ASSERT_EQUAL_INT(-1, percent);
+}
+
+void test_plugin_reading_should_go_blank_two_hours_after_the_phone_last_sent_it(void) {
+  mock_persist_reset();
+  mock_dict_reset();
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_INDEX, 0);
+  mock_dict_add_cstring(MESSAGE_KEY_PLUGIN_PROPERTY, "temperature");
+  mock_dict_add_cstring(MESSAGE_KEY_PLUGIN_TEXT, "18°C");
+  inbox_received_callback(NULL, NULL);
+  time_t heard = s_plugin[0].stamp;
+  TEST_ASSERT_TRUE(heard > 0);
+
+  plugin_expire(heard + PLUGIN_STALE_AGE_S);
+  TEST_ASSERT_EQUAL_STRING("18°C", s_plugin[0].text);
+  plugin_expire(heard + PLUGIN_STALE_AGE_S + 1);
+  TEST_ASSERT_EQUAL_STRING("", s_plugin[0].text);
+  TEST_ASSERT_EQUAL_STRING("TEMP", s_plugin[0].label);  // still names what it waits for
+
+  // The same reading again is news that it still holds.
+  inbox_received_callback(NULL, NULL);
+  TEST_ASSERT_EQUAL_STRING("18°C", s_plugin[0].text);
+
+  // A restart keeps a fresh reading but not a stale one.
+  memset(s_plugin, 0, sizeof(s_plugin));
+  load_settings();
+  TEST_ASSERT_EQUAL_STRING("18°C", s_plugin[0].text);
+  s_plugin[0].stamp = (int32_t)(time(NULL) - PLUGIN_STALE_AGE_S - 60);
+  persist_write_data(PERSIST_KEY_PLUGIN_1, &s_plugin[0], sizeof(s_plugin[0]));
+  load_settings();
+  TEST_ASSERT_EQUAL_STRING("", s_plugin[0].text);
+}
+
+void test_inbox_should_take_and_persist_window_titles(void) {
+  mock_persist_reset();
+  mock_dict_reset();
+  mock_dict_add_cstring(MESSAGE_KEY_SLOT_3_LABEL, "OUT");
+  mock_dict_add_cstring(MESSAGE_KEY_SLOT_6_LABEL, "PHONE BATTERY LEVEL");
+  inbox_received_callback(NULL, NULL);
+  TEST_ASSERT_EQUAL_STRING("OUT", s_slot_label[SLOT_IDX_BOTTOM_LEFT]);
+  TEST_ASSERT_EQUAL_STRING("PHONE BATTERY LEVEL", s_slot_label[SLOT_IDX_CENTER]);
+  memset(s_slot_label, 0, sizeof(s_slot_label));
+  load_settings();
+  TEST_ASSERT_EQUAL_STRING("OUT", s_slot_label[SLOT_IDX_BOTTOM_LEFT]);
+  TEST_ASSERT_EQUAL_STRING("PHONE BATTERY LEVEL", s_slot_label[SLOT_IDX_CENTER]);
+}
+
+void test_plugin_refresh_should_be_due_from_its_age_until_the_reading_goes_blank(void) {
+  time_t now = 1000000;
+  TEST_ASSERT_FALSE(plugin_refresh_due(now - PLUGIN_REFRESH_AGE_S + 1, now, 0));
+  TEST_ASSERT_TRUE(plugin_refresh_due(now - PLUGIN_REFRESH_AGE_S, now, 0));
+  TEST_ASSERT_TRUE(plugin_refresh_due(now - PLUGIN_STALE_AGE_S, now, 0));
+  TEST_ASSERT_FALSE(plugin_refresh_due(now - PLUGIN_STALE_AGE_S - 1, now, 0));
+  TEST_ASSERT_FALSE(plugin_refresh_due(0, now, 0));  // nothing heard to refresh
+  TEST_ASSERT_FALSE(plugin_refresh_due(now + 60, now, 0));
+  // Asked again only after the gap.
+  time_t old = now - PLUGIN_REFRESH_AGE_S;
+  TEST_ASSERT_FALSE(plugin_refresh_due(old, now, now - PLUGIN_REFRESH_GAP_S + 1));
+  TEST_ASSERT_TRUE(plugin_refresh_due(old, now, now - PLUGIN_REFRESH_GAP_S));
+}
+
+static void tick_at_minute(int minute) {
+  struct tm t = {0};
+  t.tm_min = minute;
+  tick_handler(&t, MINUTE_UNIT);
+}
+
+void test_a_shown_reading_near_its_end_should_ask_the_phone_twice_then_go_blank(void) {
+  s_complication_slots[0].source = DATA_SOURCE_PLUGIN_2;
+  snprintf(s_plugin[1].text, PLUGIN_TEXT_LEN, "%s", "18°C");
+  s_plugin[1].stamp = (int32_t)time(NULL);
+
+  mock_time_offset += PLUGIN_REFRESH_AGE_S - 60;
+  tick_at_minute(1);
+  TEST_ASSERT_EQUAL_INT(0, mock_outbox_sends);
+
+  mock_time_offset += 60;
+  tick_at_minute(2);
+  TEST_ASSERT_EQUAL_INT(1, mock_outbox_sends);
+  TEST_ASSERT_TRUE(mock_outbox_has(MESSAGE_KEY_PLUGIN_REQUEST, 1));
+  TEST_ASSERT_EQUAL_STRING("18°C", s_plugin[1].text);
+
+  mock_time_offset += PLUGIN_REFRESH_GAP_S - 60;
+  tick_at_minute(11);
+  TEST_ASSERT_EQUAL_INT(1, mock_outbox_sends);
+  mock_time_offset += 60;
+  tick_at_minute(12);
+  TEST_ASSERT_EQUAL_INT(2, mock_outbox_sends);
+
+  mock_time_offset += PLUGIN_STALE_AGE_S - PLUGIN_REFRESH_AGE_S - PLUGIN_REFRESH_GAP_S + 1;
+  tick_at_minute(17);
+  TEST_ASSERT_EQUAL_STRING("", s_plugin[1].text);
+  TEST_ASSERT_EQUAL_INT(2, mock_outbox_sends);
+}
+
+void test_a_reply_should_stop_the_refresh_requests(void) {
+  s_complication_slots[0].source = DATA_SOURCE_PLUGIN_1;
+  s_plugin[0].stamp = (int32_t)time(NULL);
+  mock_time_offset += PLUGIN_REFRESH_AGE_S;
+  tick_at_minute(1);
+  TEST_ASSERT_EQUAL_INT(1, mock_outbox_sends);
+
+  mock_dict_reset();
+  mock_dict_add_int(MESSAGE_KEY_PLUGIN_INDEX, 0);
+  mock_dict_add_cstring(MESSAGE_KEY_PLUGIN_TEXT, "18°C");
+  inbox_received_callback(NULL, NULL);
+  mock_time_offset += PLUGIN_REFRESH_GAP_S;
+  tick_at_minute(11);
+  TEST_ASSERT_EQUAL_INT(1, mock_outbox_sends);
+}
+
+void test_refresh_requests_should_skip_unshown_entries_and_a_missing_phone(void) {
+  s_plugin[0].stamp = (int32_t)time(NULL);
+  mock_time_offset += PLUGIN_REFRESH_AGE_S;
+  tick_at_minute(1);  // no window shows entry 1
+  TEST_ASSERT_EQUAL_INT(0, mock_outbox_sends);
+
+  s_complication_slots[0].source = DATA_SOURCE_PLUGIN_1;
+  s_connected = false;
+  tick_at_minute(2);
+  TEST_ASSERT_EQUAL_INT(0, mock_outbox_sends);
+}
+
+void test_a_settled_refresh_request_should_leave_the_weather_retries_alone(void) {
+  s_complication_slots[0].source = DATA_SOURCE_PLUGIN_1;
+  s_plugin[0].stamp = (int32_t)time(NULL);
+  mock_time_offset += PLUGIN_REFRESH_AGE_S;
+  tick_at_minute(1);
+  int arms = mock_timer_register_count;
+  outbox_failed_callback(NULL, APP_MSG_SEND_TIMEOUT, NULL);
+  TEST_ASSERT_EQUAL_INT(arms, mock_timer_register_count);
+
+  // The next failure is a weather request's again.
+  outbox_failed_callback(NULL, APP_MSG_SEND_TIMEOUT, NULL);
+  TEST_ASSERT_EQUAL_INT(arms + 1, mock_timer_register_count);
+}
+
+void test_plugin_window_should_take_its_title_from_the_slot_then_the_entry(void) {
+  s_complication_slots[SLOT_IDX_BOTTOM_LEFT].source = DATA_SOURCE_PLUGIN_1;
+  strcpy(s_plugin[0].label, "TEMP");
+  TEST_ASSERT_EQUAL_STRING("TEMP", get_slot_label(SLOT_IDX_BOTTOM_LEFT));
+  strcpy(s_slot_label[SLOT_IDX_BOTTOM_LEFT], "OUT");
+  TEST_ASSERT_EQUAL_STRING("OUT", get_slot_label(SLOT_IDX_BOTTOM_LEFT));
+  // A built-in source keeps its own title whatever the window's title says.
+  s_complication_slots[SLOT_IDX_BOTTOM_LEFT].source = DATA_SOURCE_STEPS;
+  TEST_ASSERT_EQUAL_STRING("STEP", get_slot_label(SLOT_IDX_BOTTOM_LEFT));
+}
+
+void test_window_title_should_be_cut_to_what_its_window_holds(void) {
+  test_apply_theme();
+  s_complication_slots[SLOT_IDX_BOTTOM_LEFT].source = DATA_SOURCE_PLUGIN_1;
+  s_complication_slots[SLOT_IDX_TOP_LEFT].source = DATA_SOURCE_PLUGIN_1;
+  s_complication_slots[SLOT_IDX_CENTER].source = DATA_SOURCE_PLUGIN_1;
+  strcpy(s_slot_label[SLOT_IDX_BOTTOM_LEFT], "PHONE BATTERY LEVEL");
+  strcpy(s_slot_label[SLOT_IDX_TOP_LEFT], "PHONE BATTERY LEVEL");
+  strcpy(s_slot_label[SLOT_IDX_CENTER], "PHONE BATTERY LEVEL");
+  render_canvas();
+  TEST_ASSERT_TRUE(has_text_run("PHONE"));  // six cells, and the space dropped
+  TEST_ASSERT_TRUE(has_text_run("PHONE BAT"));
+  TEST_ASSERT_TRUE(has_text_run("PHONE BATTERY LEVEL"));
+}
+
+void test_plugin_window_should_draw_its_reading_fitted_or_no_data(void) {
+  test_apply_theme();
+  s_complication_slots[SLOT_IDX_BOTTOM_LEFT].source = DATA_SOURCE_PLUGIN_1;
+  s_complication_slots[SLOT_IDX_TOP_LEFT].source = DATA_SOURCE_PLUGIN_1;
+  s_plugin[0] = plugin_reading("Partly cloudy");
+  strcpy(s_plugin[0].label, "COND");
+  render_canvas();
+  TEST_ASSERT_TRUE(has_text_run("Partly clou"));
+  TEST_ASSERT_TRUE(has_text_run("Partly"));
+  TEST_ASSERT_TRUE(has_text_run("COND"));
+
+  s_plugin[0].text[0] = '\0';
+  render_canvas();
+  TEST_ASSERT_TRUE(has_text_run("--"));
+}
+
+void test_plugin_window_should_accent_its_unit_like_the_built_in_windows(void) {
+  test_apply_theme();
+  s_complication_slots[SLOT_IDX_TOP_LEFT].source = DATA_SOURCE_PLUGIN_1;
+  s_plugin[0] = plugin_reading("");
+  s_plugin[0].has_value = true;
+  s_plugin[0].value = 1800;
+  strcpy(s_plugin[0].unit, "days");
+  render_canvas();
+  int number = text_run_index("18");
+  int unit = text_run_index("days");
+  TEST_ASSERT_TRUE(number >= 0 && unit >= 0);
+  TEST_ASSERT_TRUE(
+      gcolor_equal(mock_text_run_colors[number], get_source_color(DATA_SOURCE_PLUGIN_1)));
+  TEST_ASSERT_TRUE(gcolor_equal(mock_text_run_colors[unit], s_active_theme->mark));
+
+  // The whole unit, symbols included; the degree sign is two bytes but one
+  // cell.
+  s_plugin[0] = plugin_reading("5°C");
+  strcpy(s_plugin[0].unit, "°C");
+  render_canvas();
+  number = text_run_index("5");
+  unit = text_run_index("°C");
+  TEST_ASSERT_TRUE(number >= 0 && unit >= 0);
+  TEST_ASSERT_EQUAL_INT(mock_text_run_boxes[number].origin.x + VGA16_CHAR_W,
+                        mock_text_run_boxes[unit].origin.x);
+  TEST_ASSERT_TRUE(gcolor_equal(mock_text_run_colors[unit], s_active_theme->mark));
+  s_plugin[0] = plugin_reading("12km/h");
+  strcpy(s_plugin[0].unit, "km/h");
+  render_canvas();
+  unit = text_run_index("km/h");
+  TEST_ASSERT_TRUE(unit >= 0);
+  TEST_ASSERT_TRUE(gcolor_equal(mock_text_run_colors[unit], s_active_theme->mark));
+
+  // A symbol unit, and text that doesn't end with the unit, stay plain.
+  s_plugin[0] = plugin_reading("");
+  s_plugin[0].has_value = true;
+  s_plugin[0].value = 8700;
+  strcpy(s_plugin[0].unit, "%");
+  render_canvas();
+  TEST_ASSERT_TRUE(has_text_run("87%"));
+  s_plugin[0] = plugin_reading("Partly cloudy");
+  strcpy(s_plugin[0].unit, "C");
+  render_canvas();
+  TEST_ASSERT_TRUE(has_text_run("Partly clou"));
+}
+
+// Bar fills of the primary text colour: x is set to the first one's left edge.
+static int plugin_bar_fills(int* x) {
+  int bars = 0;
+  for (int i = 0; i < mock_fill_rect_count; i++) {
+    if (mock_fill_rects[i].size.h == VGA16_CELL_H &&
+        gcolor_equal(mock_fill_rect_colors[i], s_active_theme->text_primary)) {
+      if (bars++ == 0) *x = mock_fill_rects[i].origin.x;
+    }
+  }
+  return bars;
+}
+
+void test_plugin_window_should_draw_a_bar_only_where_it_has_room(void) {
+  test_apply_theme();
+  s_complication_slots[SLOT_IDX_CENTER].source = DATA_SOURCE_PLUGIN_1;
+  s_complication_slots[SLOT_IDX_TOP_LEFT].source = DATA_SOURCE_PLUGIN_1;
+  s_complication_slots[SLOT_IDX_BOTTOM_LEFT].source = DATA_SOURCE_PLUGIN_1;
+  s_plugin[0] = plugin_reading("87%");
+  s_plugin[0].has_value = s_plugin[0].has_range = true;
+  s_plugin[0].value = 8700;
+  s_plugin[0].max = 10000;
+  render_canvas();
+  int x = -1;
+  TEST_ASSERT_EQUAL_INT(1, plugin_bar_fills(&x));
+  GRect centre = SLOT_RECT_CENTER;
+  TEST_ASSERT_TRUE(x > centre.origin.x && x < centre.origin.x + centre.size.w);
+  TEST_ASSERT_TRUE(has_text_run("87%"));
+
+  // A reading without a range is text in every window.
+  s_plugin[0].has_range = false;
+  render_canvas();
+  TEST_ASSERT_EQUAL_INT(0, plugin_bar_fills(&x));
+}
+
+void test_plugin_entry_change_should_pass_the_redraw_gate(void) {
+  main_window_load(NULL);
+  s_complication_slots[SLOT_IDX_BOTTOM_LEFT].source = DATA_SOURCE_PLUGIN_1;
+  request_ui_redraw();
+  int marks = mock_mark_dirty_count;
+  strcpy(s_plugin[0].label, "TEMP");
+  request_ui_redraw();
+  TEST_ASSERT_EQUAL_INT(marks + 1, mock_mark_dirty_count);
+  strcpy(s_plugin[0].text, "18°C");
+  request_ui_redraw();
+  TEST_ASSERT_EQUAL_INT(marks + 2, mock_mark_dirty_count);
+  s_plugin[0].has_value = s_plugin[0].has_range = true;
+  s_plugin[0].max = 100;
+  s_plugin[0].value = 50;
+  request_ui_redraw();
+  TEST_ASSERT_EQUAL_INT(marks + 3, mock_mark_dirty_count);
+}
+
 int main(void) {
   UNITY_BEGIN();
   RUN_TEST(test_render_gate_should_go_silent_when_nothing_changes);
@@ -7129,6 +7581,26 @@ int main(void) {
   RUN_TEST(test_update_health_info_should_fall_back_to_sentinels_without_permission);
   RUN_TEST(test_clock_should_follow_the_12h_24h_settings);
   RUN_TEST(test_empty_and_unknown_sources_should_draw_nothing);
+  RUN_TEST(test_fit_to_cells_should_fill_the_window);
+  RUN_TEST(test_fit_to_cells_should_count_a_degree_sign_as_one_cell);
+  RUN_TEST(test_inbox_should_take_and_persist_a_plugin_entry);
+  RUN_TEST(test_inbox_plugin_entry_should_replace_the_whole_reading);
+  RUN_TEST(test_plugin_label_should_be_the_property_s_first_word_in_four_capitals);
+  RUN_TEST(test_plugin_reading_should_show_a_checkbox_then_text_number_and_time);
+  RUN_TEST(test_plugin_number_with_a_range_should_fill_within_it);
+  RUN_TEST(test_plugin_reading_should_go_blank_two_hours_after_the_phone_last_sent_it);
+  RUN_TEST(test_inbox_should_take_and_persist_window_titles);
+  RUN_TEST(test_plugin_refresh_should_be_due_from_its_age_until_the_reading_goes_blank);
+  RUN_TEST(test_a_shown_reading_near_its_end_should_ask_the_phone_twice_then_go_blank);
+  RUN_TEST(test_a_reply_should_stop_the_refresh_requests);
+  RUN_TEST(test_refresh_requests_should_skip_unshown_entries_and_a_missing_phone);
+  RUN_TEST(test_a_settled_refresh_request_should_leave_the_weather_retries_alone);
+  RUN_TEST(test_plugin_window_should_take_its_title_from_the_slot_then_the_entry);
+  RUN_TEST(test_window_title_should_be_cut_to_what_its_window_holds);
+  RUN_TEST(test_plugin_window_should_draw_its_reading_fitted_or_no_data);
+  RUN_TEST(test_plugin_window_should_accent_its_unit_like_the_built_in_windows);
+  RUN_TEST(test_plugin_window_should_draw_a_bar_only_where_it_has_room);
+  RUN_TEST(test_plugin_entry_change_should_pass_the_redraw_gate);
   RUN_TEST(test_inbox_should_land_every_field_of_a_full_weather_payload);
   RUN_TEST(test_crt_should_not_capture_the_framebuffer_while_disabled);
   RUN_TEST(test_crt_text_boxes_should_not_move_with_quick_view);

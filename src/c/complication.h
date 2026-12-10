@@ -44,6 +44,9 @@ const ComplicationSpec* complication_spec(ComplicationDataSource source);
 
 void get_source_data(ComplicationDataSource source, char* val_buf, int val_len, int* percent);
 const char* get_source_label(ComplicationDataSource source);
+// The title over a window: its source's label, or for a Pebble complication
+// the window's own title, else the entry's name.
+const char* get_slot_label(int slot);
 bool any_slot_needs_weather(void);
 bool any_slot_backed_by(ComplicationDataSource source);
 bool any_slot_monitors_health(int metric);

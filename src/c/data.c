@@ -80,6 +80,18 @@ ComplicationSlot s_complication_slots[NUM_SLOTS] = {
     [SLOT_IDX_BOTTOM_RIGHT] = {.box_rect = SLOT_RECT_BOTTOM_RIGHT, .source = DATA_SOURCE_BLUETOOTH},
     [SLOT_IDX_CENTER] = {.box_rect = SLOT_RECT_CENTER, .source = DATA_SOURCE_FULL_DATE}};
 
+PluginReading s_plugin[PLUGIN_COUNT] = {{.state = PLUGIN_STATE_NONE},
+                                        {.state = PLUGIN_STATE_NONE},
+                                        {.state = PLUGIN_STATE_NONE},
+                                        {.state = PLUGIN_STATE_NONE},
+                                        {.state = PLUGIN_STATE_NONE}};
+char s_slot_label[NUM_SLOTS][SLOT_LABEL_LEN];
+
+int plugin_index(ComplicationDataSource source) {
+  int n = (int)source - DATA_SOURCE_PLUGIN_1;
+  return n >= 0 && n < PLUGIN_COUNT ? n : -1;
+}
+
 // The face's temperature spelling, unit-aware by policy: imperial prints the
 // unit letter and signs negatives only, metric always signs and letters
 // (Celsius crosses zero as a matter of course).

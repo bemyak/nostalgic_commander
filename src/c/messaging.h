@@ -59,12 +59,33 @@
 #define PERSIST_KEY_SETTINGS_CRT_DEGAUSS 1042
 #define PERSIST_KEY_SETTINGS_DEGAUSS_VOLUME 1043
 #define PERSIST_KEY_SETTINGS_NIGHT_THEME 1044
+// Pebble complications: each list entry's last reading (a PluginReading), and
+// each window's title.
+#define PERSIST_KEY_PLUGIN_1 1045
+#define PERSIST_KEY_PLUGIN_2 1046
+#define PERSIST_KEY_PLUGIN_3 1047
+#define PERSIST_KEY_PLUGIN_4 1048
+#define PERSIST_KEY_PLUGIN_5 1049
+#define PERSIST_KEY_SLOT_1_LABEL 1050
+#define PERSIST_KEY_SLOT_2_LABEL 1051
+#define PERSIST_KEY_SLOT_3_LABEL 1052
+#define PERSIST_KEY_SLOT_4_LABEL 1053
+#define PERSIST_KEY_SLOT_5_LABEL 1054
+#define PERSIST_KEY_SLOT_6_LABEL 1055
 
 // A reading older than this is refetched; it still shows until
 // WEATHER_STALE_AGE_S.
 #define WEATHER_CACHE_MAX_AGE_S (30 * 60)
 // Weather older than this reads as no data.
 #define WEATHER_STALE_AGE_S (2 * 60 * 60)
+// A Pebble complication's reading unheard for this long reads as no data, as
+// the weather does. The phone resends held readings well within it.
+#define PLUGIN_STALE_AGE_S (2 * 60 * 60)
+// The phone's resend runs on its own timers, which a sleeping phone can hold
+// back. Past this age the watch asks for a fresh reading itself, every
+// PLUGIN_REFRESH_GAP_S, so a reply can land before PLUGIN_STALE_AGE_S.
+#define PLUGIN_REFRESH_AGE_S (105 * 60)
+#define PLUGIN_REFRESH_GAP_S (10 * 60)
 // How far ahead of the watch clock a payload's fetch time may claim to be.
 #define WEATHER_STAMP_FUTURE_SLACK_S 60
 // The weather fetch rides this minute edge of the hour clock.
@@ -72,7 +93,9 @@
 // A flapping link must not turn each reconnect into a request.
 #define WEATHER_RECONNECT_MIN_GAP_S 60
 
-#define APP_MESSAGE_INBOX_SIZE 256
+// The settings page sends every setting in one message, the six window
+// titles included: about 380 bytes at most.
+#define APP_MESSAGE_INBOX_SIZE 512
 // The weather request: a dictionary count byte plus four uint8 tuples of
 // 7 header + 1 value bytes each = 33 bytes.
 #define APP_MESSAGE_OUTBOX_SIZE 64
@@ -111,6 +134,19 @@ bool weather_fetch_on_reconnect(bool needs_weather, time_t stamp, time_t now, ti
 void weather_expire(time_t now);
 // Every weather reading back to its sentinel, and the cache marked unusable.
 void weather_discard(void);
+// Drops the Pebble complication readings older than PLUGIN_STALE_AGE_S.
+void plugin_expire(time_t now);
+// Whether a reading stamped `stamp` is due a refresh request (`last_request`
+// 0 = none yet).
+bool plugin_refresh_due(time_t stamp, time_t now, time_t last_request);
+// Asks the phone for fresh readings when a shown one is due.
+void request_plugins_if_due(time_t now);
+// Whether the message the outbox just settled was that request; clears it.
+bool plugin_request_settled(void);
+// An entry's default title: its property's first word, PLUGIN_LABEL_CELLS
+// letters, in capitals ("battery_level" gives BATT).
+#define PLUGIN_LABEL_CELLS 4
+void plugin_label_from(const char* property, char* label, size_t len);
 
 // A fresh request; the retry budget starts over.
 void request_weather(void);

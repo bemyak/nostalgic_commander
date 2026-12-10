@@ -191,6 +191,7 @@ static void tick_handler(struct tm* tick_time, TimeUnits units_changed) {
   // Quiet Time has no OS event, so it is polled on the minute tick.
   s_quiet_time_active = quiet_time_is_active();
   weather_expire(time(NULL));
+  plugin_expire(time(NULL));
   refresh_state();
   // Fetch on the tick edge only. refresh_state() also runs from
   // inbox_received_callback; triggering there too re-armed the fetch on
@@ -198,14 +199,15 @@ static void tick_handler(struct tm* tick_time, TimeUnits units_changed) {
   if (weather_fetch_due(tick.tm_min, any_slot_needs_weather())) {
     request_weather();
   }
+  request_plugins_if_due(time(NULL));
   chime_on_tick(&tick);
 }
 
 // A weather request that loses the race with the phone's JS runtime is
 // dropped silently, and nothing on the phone side fetches on its own. Bounded
 // retry: every fresh request and every successful send starts the budget
-// over; only the retry timer spends from it. The outbox only ever carries the
-// weather trigger, so no message discrimination is needed.
+// over; only the retry timer spends from it. The outbox otherwise only carries
+// the Pebble complication request, which the next tick repeats on its own.
 #define WEATHER_REQUEST_RETRY_MS 5000
 #define WEATHER_REQUEST_MAX_RETRIES 2
 
@@ -222,6 +224,7 @@ static void weather_retry_callback(void* data) {
 static void outbox_sent_callback(DictionaryIterator* iterator, void* context) {
   (void)iterator;
   (void)context;
+  if (plugin_request_settled()) return;
   s_weather_request_retries = 0;
 }
 
@@ -237,6 +240,7 @@ static void outbox_failed_callback(DictionaryIterator* iterator, AppMessageResul
                                    void* context) {
   (void)iterator;
   (void)context;
+  if (plugin_request_settled()) return;
   if (s_weather_request_retries >= WEATHER_REQUEST_MAX_RETRIES) {
     APP_LOG(APP_LOG_LEVEL_ERROR, "Weather request failed (%d); retries exhausted", (int)reason);
     return;

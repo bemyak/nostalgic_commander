@@ -207,6 +207,11 @@ const EXPECTED_SOURCE_LABELS = [
   ['DATA_SOURCE_SOLAR_HOUR_ANGLE', 'Solar hour angle'],
   ['DATA_SOURCE_SOLAR_ELEVATION', 'Solar elevation'],
   ['DATA_SOURCE_SOLAR_POSITION', 'Solar hour angle & elevation'],
+  ['DATA_SOURCE_PLUGIN_1', 'Pebble complication 1'],
+  ['DATA_SOURCE_PLUGIN_2', 'Pebble complication 2'],
+  ['DATA_SOURCE_PLUGIN_3', 'Pebble complication 3'],
+  ['DATA_SOURCE_PLUGIN_4', 'Pebble complication 4'],
+  ['DATA_SOURCE_PLUGIN_5', 'Pebble complication 5'],
 ];
 
 test('every slot option id Clay offers exists in ComplicationDataSource', () => {
@@ -371,5 +376,11 @@ test('the C boot defaults equal the Clay shipped defaults', () => {
   // CHIME_TEST is an action flag with no C-side setting to boot from; pinned
   // in config.test.js instead.
   shipped.delete('CHIME_TEST');
+  // Window titles are strings, outside the scraper's reach: the watch boots
+  // them empty (data.c), so the page must ship them empty.
+  for (const key of ['SLOT_1', 'SLOT_2', 'SLOT_3', 'SLOT_4', 'SLOT_5', 'SLOT_6']) {
+    assert.equal(shipped.get(key + '_LABEL'), '', key + '_LABEL');
+    shipped.delete(key + '_LABEL');
+  }
   assert.deepEqual(shipped, boots);
 });

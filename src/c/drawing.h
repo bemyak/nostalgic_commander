@@ -64,6 +64,10 @@ void draw_ascii_window(GContext* ctx, GRect rect, const char* title);
 // (complication.c), never directly.
 void draw_shortkey_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source);
 void draw_plain_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source);
+void draw_plugin_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source);
+// Shortens UTF-8 `text` in place to at most `cells` glyph cells, dropping a
+// space left at the end.
+void fit_to_cells(char* text, int cells);
 void draw_banded_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source);
 void draw_battery_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source);
 void draw_battery_bar_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source);

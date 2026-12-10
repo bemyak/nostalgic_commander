@@ -39,6 +39,12 @@ void draw_ascii_window(GContext* ctx, GRect rect, const char* title) {
   int w = rect.size.w;
   int top = y + TITLE_BORDER_DROP;
 
+  // A window title the user typed may be wider than this window holds.
+  char fitted[SLOT_LABEL_LEN];
+  snprintf(fitted, sizeof(fitted), "%s", title);
+  fit_to_cells(fitted, (w - 10 - 4) / VGA16_CHAR_W);  // the width clamp and padding below
+  title = fitted;
+
   draw_frame_sides(ctx, rect);
 
   // Top border (solid, with title gap)
@@ -180,6 +186,18 @@ void draw_plain_complication(GContext* ctx, GRect box_rect, ComplicationDataSour
   draw_run(ctx, vga16_value_rect(box_rect, buf), 0, buf, strlen(buf), get_source_color(source));
 }
 
+void fit_to_cells(char* text, int cells) {
+  int count = 0;
+  int i = 0;
+  for (; text[i]; i++) {
+    if ((text[i] & 0xC0) == 0x80) continue;
+    if (count == cells) break;
+    count++;
+  }
+  while (i > 0 && text[i - 1] == ' ') i--;
+  text[i] = '\0';
+}
+
 void draw_weather_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source) {
   (void)source;  // bound to one source; see the registry row
   // The condition word leads, the temperature's unit trails — both wear the
@@ -280,24 +298,17 @@ static void draw_shade_run(GContext* ctx, GRect row, int cell, int cells, const 
 }
 
 // A DOS progress bar: full blocks for the filled part, light shade for the
-// track, and the percentage right-aligned after it. Keeping the reading outside
-// the bar means nothing has to stay legible on top of a fill.
-static void draw_progress_bar(GContext* ctx, GRect box_rect, int percent, bool has_reading,
-                              GColor fill) {
+// track, and `value` right-aligned in the last `value_cells` after it. Keeping
+// the reading outside the bar means nothing has to stay legible on top of a
+// fill.
+static void draw_bar(GContext* ctx, GRect box_rect, int fill_percent, const char* value,
+                     int value_cells, GColor fill) {
   GRect band = status_band_rect(box_rect);
   int cells = band.size.w / VGA16_CHAR_W;
-  int bar_cells = cells - BAR_VALUE_CELLS - 1;  // one cell of gap before the value
+  int bar_cells = cells - value_cells - 1;  // one cell of gap before the value
   if (bar_cells < 1) return;
 
-  if (percent < 0) percent = 0;
-
-  // The fill stops at the end of the bar, but the reading beside it does not —
-  // 250% of a step goal is worth seeing. It caps at BAR_VALUE_MAX because that
-  // is the widest number BAR_VALUE_CELLS can hold.
-  int fill_percent = percent > 100 ? 100 : percent;
-  if (percent > BAR_VALUE_MAX) percent = BAR_VALUE_MAX;
-
-  int filled = has_reading ? (fill_percent * bar_cells) / 100 : 0;
+  int filled = (fill_percent * bar_cells) / 100;
 
   GRect row = value_row_rect(box_rect, band.origin.x, band.size.w, cells);
 
@@ -309,6 +320,18 @@ static void draw_progress_bar(GContext* ctx, GRect box_rect, int percent, bool h
                        0, GCornerNone);
   }
   draw_shade_run(ctx, row, filled, bar_cells - filled, BAR_TRACK, s_active_theme->frame);
+  draw_run(ctx, row, cells - utf8_cells(value), value, strlen(value), s_active_theme->text_primary);
+}
+
+static void draw_progress_bar(GContext* ctx, GRect box_rect, int percent, bool has_reading,
+                              GColor fill) {
+  if (percent < 0) percent = 0;
+
+  // The fill stops at the end of the bar, but the reading beside it does not —
+  // 250% of a step goal is worth seeing. It caps at BAR_VALUE_MAX because that
+  // is the widest number BAR_VALUE_CELLS can hold.
+  int fill_percent = percent > 100 ? 100 : percent;
+  if (percent > BAR_VALUE_MAX) percent = BAR_VALUE_MAX;
 
   char value[8];
   if (has_reading) {
@@ -316,7 +339,7 @@ static void draw_progress_bar(GContext* ctx, GRect box_rect, int percent, bool h
   } else {
     snprintf(value, sizeof(value), "%*s", BAR_VALUE_CELLS, "--");
   }
-  draw_run(ctx, row, bar_cells + 1, value, strlen(value), s_active_theme->text_primary);
+  draw_bar(ctx, box_rect, has_reading ? fill_percent : 0, value, BAR_VALUE_CELLS, fill);
 }
 
 void draw_steps_bar_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source) {
@@ -333,6 +356,55 @@ void draw_battery_bar_complication(GContext* ctx, GRect box_rect, ComplicationDa
   int percent = 0;
   get_source_data(DATA_SOURCE_BATTERY, buf, sizeof(buf), &percent);
   draw_progress_bar(ctx, box_rect, percent, true, get_source_color(DATA_SOURCE_BATTERY_BAR));
+}
+
+#define PLUGIN_BAR_MIN_CELLS 8
+
+// The span of a reading's own unit that takes the shortkey accent: the whole
+// unit, where the text ends with it ("18days", "5°C", "12km/h"). A unit without
+// a letter ("%") stays plain, as on the built-in windows.
+static bool plugin_unit_span(const char* text, const char* unit, int* at, int* len) {
+  int text_len = strlen(text);
+  int unit_len = strlen(unit);
+  if (unit_len == 0 || unit_len > text_len || strcmp(text + text_len - unit_len, unit) != 0) {
+    return false;
+  }
+  for (const char* c = unit; *c; c++) {
+    if ((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z')) {
+      *at = text_len - unit_len;
+      *len = unit_len;
+      return true;
+    }
+  }
+  return false;
+}
+
+// Text from a plugin, fitted to this window's width and centred by glyph
+// cells (a degree sign is two bytes but one cell). A reading with a range
+// draws as a bar where there is room for one beside the text.
+void draw_plugin_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source) {
+  char buf[PLUGIN_TEXT_LEN];
+  int fill = -1;
+  get_source_data(source, buf, sizeof(buf), &fill);
+  fit_to_cells(buf, (box_rect.size.w - 2 * WINDOW_BORDER_PX) / VGA16_CHAR_W);
+  int text_cells = utf8_cells(buf);
+  int value_cells = text_cells > BAR_VALUE_CELLS ? text_cells : BAR_VALUE_CELLS;
+  int bar_cells = status_band_rect(box_rect).size.w / VGA16_CHAR_W - value_cells - 1;
+  if (fill >= 0 && bar_cells >= PLUGIN_BAR_MIN_CELLS) {
+    draw_bar(ctx, box_rect, fill, buf, value_cells, s_active_theme->text_primary);
+    return;
+  }
+  GRect row = value_row_rect(box_rect, box_rect.origin.x, box_rect.size.w, text_cells);
+  GColor base = get_source_color(source);
+  int at = 0, len = 0;
+  if (plugin_unit_span(buf, s_plugin[source - DATA_SOURCE_PLUGIN_1].unit, &at, &len)) {
+    char lead[PLUGIN_TEXT_LEN];
+    snprintf(lead, sizeof(lead), "%.*s", at, buf);
+    draw_run(ctx, row, 0, buf, at, base);
+    draw_run(ctx, row, utf8_cells(lead), buf + at, len, s_active_theme->mark);
+    return;
+  }
+  draw_run(ctx, row, 0, buf, strlen(buf), base);
 }
 
 void draw_short_date_complication(GContext* ctx, GRect box_rect, ComplicationDataSource source) {
@@ -931,8 +1003,8 @@ void canvas_update_proc(Layer* layer, GContext* ctx) {
       if (frame) {
         frame(ctx, slot->box_rect, slot->source);
       } else {
-        // FRAME_PLAIN: a solid frame titled by the spec label.
-        draw_ascii_window(ctx, slot->box_rect, get_source_label(slot->source));
+        // FRAME_PLAIN: a solid frame titled by get_slot_label.
+        draw_ascii_window(ctx, slot->box_rect, get_slot_label(i));
       }
       if (spec && spec->draw) spec->draw(ctx, slot->box_rect, slot->source);
     }
@@ -953,6 +1025,8 @@ void canvas_update_proc(Layer* layer, GContext* ctx) {
 typedef struct {
   const WatchTheme* theme;
   ComplicationDataSource source[NUM_SLOTS];
+  // A Pebble complication's title changes with its entry and the settings.
+  char label[NUM_SLOTS][SLOT_LABEL_LEN];
   char text[NUM_SLOTS][40];
   int percent[NUM_SLOTS];
   // Charging flips the battery band without touching its text or fill ratio;
@@ -990,6 +1064,7 @@ static void build_snapshot(UiSnapshot* s) {
     // whatever the drawer actually reads (for the bars, through the
     // registry's .backs chain to the plain counterpart).
     s->source[i] = slot->source;
+    strncpy(s->label[i], get_slot_label(i), sizeof(s->label[i]) - 1);
     get_source_data(slot->source, s->text[i], sizeof(s->text[i]), &s->percent[i]);
     const ComplicationSpec* spec = complication_spec(slot->source);
     s->battery_charging[i] = spec && spec->backs == DATA_SOURCE_BATTERY && s_battery_charging;
